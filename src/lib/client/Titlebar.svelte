@@ -1,0 +1,926 @@
+<!-- SPDX-License-Identifier: LicenseRef-Tweakable -->
+<!-- Copyright (c) Tweakable - https://tweakable.app/license -->
+
+<script lang="ts">
+  //============================================================================
+  // Titlebar.svelte - THIS APP's custom titlebar (template code, malleable).
+  //
+  // The app owns its whole window (electron/main.cjs, frameless), so this bar
+  // is ordinary app UI: restyle it, recolor it, move things - it is yours. It
+  // carries the drag region, the app name, the Assistant button, the Settings
+  // gear, and the window controls, wired to the app's own main process through
+  // the preload bridge (window.tweakable.win / .assistant).
+  //
+  // The viewer's own parts: the File, Convert, Resize and Sort menus
+  // (TitlebarMenu.svelte - add an action by adding an item to fileMenu,
+  // convertMenu, resizeMenu or sortMenu below), the Annotate button, and the
+  // zoom control acting on the picture while one is open (the picture's name
+  // is in the bottom bar, InfoBar.svelte). Full screen, the root layout shows
+  // this bar only near the top or bottom edge: it is then drawn dark and
+  // see-through, and its maximize button goes back to a regular window.
+  //
+  // ONE RULE: the ASSISTANT BUTTON MUST NEVER BE REMOVED. Reaching the
+  // assistant is the way this app stays reshapeable; the button may be restyled
+  // or repositioned, but a build of this app without an assistant affordance is
+  // broken by contract. (The core's global shortcut remains as a backstop
+  // regardless.)
+  //============================================================================
+
+  import { onMount } from 'svelte';
+  import { getAppContext } from '$lib/common/context.svelte';
+  import AssistantMark from '$lib/client/AssistantMark.svelte';
+  import { appearancePrefs, followAppearancePrefs } from '$lib/client/appearancePrefs.svelte';
+  import TitlebarMenu, { type TitlebarMenuItem } from '$lib/client/TitlebarMenu.svelte';
+  import { CONVERT_FORMATS, formatOfPath } from '$lib/client/convert';
+  import { RESIZE_MAX_PIXELS, RESIZE_PERCENTS, resizedSize } from '$lib/client/resize';
+  import { toVersions, versionLine } from '$lib/client/versionLine';
+  import {
+    canSaveAs,
+    closeViewerWindow,
+    openImagePicker,
+    picture,
+    pictureActions,
+    setViewerSort,
+    toggleFullScreen,
+    viewerMode,
+    viewerSort,
+  } from '$lib/client/viewerMode.svelte';
+
+  const context = getAppContext();
+
+  /**
+   * The preload bridge (absent during SSR / plain-browser dev - guard every
+   * use).
+   */
+  const tw = () => (typeof window !== 'undefined' ? window.tweakable : undefined);
+
+  /**
+   * macOS shows the real native traffic-light buttons (main.cjs titleBarStyle
+   * 'hidden'): the titlebar hides its own minimize/maximize/close and insets
+   * its content to clear them.
+   */
+  const isMac = tw()?.platform === 'darwin';
+
+  /**
+   * The File menu's actions. The shortcuts shown: Open + Save as are wired in
+   * the root layout, Close by the app menu (electron/main.cjs buildAppMenu,
+   * whose close role closes the window as its close button does).
+   */
+  const fileMenu: TitlebarMenuItem[] = $derived([
+    {
+      label: context.t('Open...', 'Ouvrir...'),
+      shortcut: isMac ? '⌘O' : 'Ctrl+O',
+      onSelect: openImagePicker,
+    },
+    {
+      label: context.t('Save as...', 'Enregistrer sous...'),
+      shortcut: isMac ? '⇧⌘S' : 'Ctrl+Shift+S',
+      disabled: !canSaveAs(),
+      onSelect: () => pictureActions.saveAs(),
+    },
+    {
+      label: context.t('Close', 'Fermer'),
+      shortcut: isMac ? '⌘W' : 'Ctrl+W',
+      separatorBefore: true,
+      onSelect: closeViewerWindow,
+    },
+  ]);
+
+  /**
+   * The Convert menu: the picture on screen saved in another format
+   * (lib/client/convert.ts). Its own format, and all of them with no picture
+   * or while a new image is being made, are dimmed.
+   */
+  const convertMenu: TitlebarMenuItem[] = $derived(
+    CONVERT_FORMATS.map(({ format, name }) => ({
+      label: context.t(`To ${name}...`, `En ${name}...`),
+      disabled:
+        !picture.path ||
+        picture.busy ||
+        picture.annotating ||
+        formatOfPath(picture.path) === format,
+      onSelect: () => pictureActions.convert(format),
+    })),
+  );
+
+  /**
+   * The Resize menu: the picture on screen at a percent of its own size
+   * (lib/client/resize.ts), each item with the size it gives. All dimmed with
+   * no picture, one with no size of its own, or while a new image is being
+   * made; a size too big to encode is dimmed too.
+   */
+  const resizeMenu: TitlebarMenuItem[] = $derived(
+    RESIZE_PERCENTS.map((percent) => {
+      const own = picture.width > 0 && picture.height > 0;
+      const size = resizedSize(picture.width, picture.height, percent);
+      return {
+        label: own
+          ? context.t(
+              `${percent}% (${size.width} × ${size.height})`,
+              `${percent} % (${size.width} × ${size.height})`,
+            )
+          : context.t(`${percent}%`, `${percent} %`),
+        disabled:
+          !picture.path ||
+          !own ||
+          picture.busy ||
+          picture.annotating ||
+          size.width * size.height > RESIZE_MAX_PIXELS,
+        separatorBefore: percent > 100 && percent === RESIZE_PERCENTS.find((p) => p > 100),
+        onSelect: () => pictureActions.resize(percent),
+      };
+    }),
+  );
+
+  /**
+   * The Sort menu: the order previous / next go through the picture's folder
+   * (electron/folder.cjs), then its direction.
+   */
+  const sortMenu: TitlebarMenuItem[] = $derived([
+    ...(
+      [
+        ['name', context.t('By name', 'Par nom')],
+        ['modified', context.t('By date modified', 'Par date de modification')],
+        ['size', context.t('By size', 'Par taille')],
+        ['type', context.t('By type', 'Par type')],
+      ] as const
+    ).map(([by, label]) => ({
+      label,
+      checked: viewerSort.by === by,
+      onSelect: () => setViewerSort({ by }),
+    })),
+    {
+      label: context.t('Ascending', 'Croissant'),
+      checked: !viewerSort.descending,
+      separatorBefore: true,
+      onSelect: () => setViewerSort({ descending: false }),
+    },
+    {
+      label: context.t('Descending', 'Décroissant'),
+      checked: viewerSort.descending,
+      onSelect: () => setViewerSort({ descending: true }),
+    },
+  ]);
+
+  let maximized = $state(false);
+  /**
+   * The window edge (html.window-edge in the global styles) while the window is
+   * not maximized - not on macOS (its own frame draws one), and only once the
+   * real state is known (no flash on a maximized start).
+   */
+  let maximizedKnown = $state(false);
+  $effect(() => {
+    document.documentElement.classList.toggle(
+      'window-edge',
+      !isMac && maximizedKnown && !maximized,
+    );
+  });
+  let appName = $state('');
+  let appIcon = $state('');
+  /**
+   * The icon's inner shape alone (assets/titlebar-glyph.png via the preload),
+   * painted in the titlebar's text color. When present it replaces the full
+   * icon before the name.
+   */
+  let appGlyph = $state('');
+  /**
+   * Window zoom: the persisted factor (main.cjs) and whether the titlebar shows
+   * its - / % / + control. Ctrl/Cmd+wheel zoom (in +layout.svelte) works
+   * regardless of the control's visibility. Bounds mirror electron/main.cjs
+   * (clampZoom).
+   */
+  const ZOOM_MIN = 0.5;
+  const ZOOM_MAX = 3;
+  const ZOOM_STEP = 0.1;
+  let zoom = $state(1);
+  followAppearancePrefs();
+  /**
+   * The versions next to the app name: the app's own, the core's and the
+   * official version the app is based on (verStr).
+   */
+  let versions = $state(toVersions(null));
+  /**
+   * The human-approval gate's pending count, fed by the core (it owns the git
+   * history + the apply gate, so only it knows how many changes await review).
+   * Shown as a "changes to review" pill so unapplied changes are visible right
+   * in the titlebar; clicking it opens the assistant, where the changes are
+   * reviewed + applied. 0 when changes apply automatically.
+   */
+  let pendingReview = $state(0);
+  /**
+   * Whether the assistant is mid-turn, fed by the core. While true the pending
+   * set is still being written, so the pill goes inert (matching the assistant
+   * window, whose Review button is disabled while the agent is busy) - the user
+   * reviews once the turn finishes.
+   */
+  let agentBusy = $state(false);
+  /**
+   * The licensing badge from the core: a compact tag `trial:<days>` while this
+   * paid app is on trial, '' when free or registered. Shown as a small pill so
+   * the trial is visible right in the titlebar; clicking it opens the assistant
+   * on its License settings, where you enter a serial.
+   */
+  let license = $state('');
+  const trialDays = $derived(
+    license.startsWith('trial:') ? parseInt(license.slice(6), 10) || 0 : null,
+  );
+
+  /**
+   * The version line, per Settings > Appearance: the app's own version ("Show
+   * app version") and the Tweakable versions - Tweakable's (the core's) and
+   * the official version of the base app ("Show Tweakable versions"; its full
+   * name is in Settings > About).
+   */
+  const verStr = $derived(
+    versionLine(
+      versions,
+      appearancePrefs.appVersionShown,
+      appearancePrefs.tweakableVersionsShown,
+      context.t('Base app', 'App de base'),
+    ),
+  );
+
+  onMount(() => {
+    const t = tw();
+    appName = t?.appName || document.title || '';
+    appIcon = t?.appIcon || '';
+    appGlyph = t?.appGlyph || '';
+    // A block body: the preload's bridge would have to copy a returned $state
+    // value back and cannot ("An object could not be cloned").
+    const setVersions = (v: any) => {
+      versions = toVersions(v);
+    };
+    // A dev-runtime HMR apply updates the version without reloading the page,
+    // and the official version may arrive after the page loaded - the main
+    // process pushes the fresh versions and we re-render the line live.
+    t?.onVersions?.(setVersions);
+    setVersions(t?.readVersions?.() ?? { app: t?.appVersion, core: t?.coreVersion });
+    // Licensing badge: initial value + live updates (a serial entered in the
+    // assistant clears the pill).
+    license = t?.license || '';
+    t?.onLicense?.((v: string) => (license = v || ''));
+    if (t?.win) {
+      void t.win.isMaximized().then((m: boolean) => {
+        maximized = m;
+        maximizedKnown = true;
+      });
+      t.win.onMaximized((m: boolean) => (maximized = m));
+      // Current zoom + live updates (the % display also follows Ctrl/Cmd+wheel
+      // zoom).
+      if (t.win.getZoom) {
+        void t.win.getZoom().then((z: any) => (zoom = Number(z) || 1));
+        t.win.onZoom?.((z: any) => (zoom = Number(z) || 1));
+      }
+    }
+    // Pull the current pending count (covers a soft reload that re-mounts this
+    // component) and subscribe to live updates from the core.
+    if (t?.review) {
+      void t.review.getPending().then((n: any) => (pendingReview = Number(n) || 0));
+      t.review.onPending((n: number) => (pendingReview = n));
+      // Same for the mid-turn "busy" state (stays false if the bridge does not
+      // offer it).
+      if (t.review.getBusy) void t.review.getBusy().then((b: any) => (agentBusy = !!b));
+      t.review.onBusy?.((b: any) => (agentBusy = !!b));
+    }
+  });
+
+  /**
+   * The zoom control acts on the PICTURE while one that can be zoomed is open
+   * (in steps of a quarter), on the whole window otherwise.
+   */
+  const zoomsPicture = $derived(!!picture.name && picture.zoomable);
+  const PICTURE_ZOOM_STEP = 1.25;
+
+  function zoomOut() {
+    if (zoomsPicture) pictureActions.zoomBy(1 / PICTURE_ZOOM_STEP);
+    else void tw()?.win?.zoomBy(-ZOOM_STEP);
+  }
+
+  function zoomIn() {
+    if (zoomsPicture) pictureActions.zoomBy(PICTURE_ZOOM_STEP);
+    else void tw()?.win?.zoomBy(ZOOM_STEP);
+  }
+
+  function zoomReset() {
+    if (zoomsPicture) pictureActions.resetZoom();
+    else void tw()?.win?.resetZoom();
+  }
+
+  /**
+   * Full screen, a double-click on the bar itself (the overlay is no drag
+   * region, so the page gets it) goes back to a regular window.
+   */
+  function onBarDoubleClick(e: MouseEvent) {
+    if (!viewerMode.fullScreen || e.button !== 0) return;
+    if (e.target instanceof Element && e.target.closest('button, input, label, [popover]')) return;
+    window.getSelection()?.removeAllRanges();
+    toggleFullScreen();
+  }
+
+  /**
+   * The maximize button: full screen, it goes back to a regular window.
+   */
+  function toggleMaximize() {
+    if (viewerMode.fullScreen) toggleFullScreen();
+    else void tw()?.win?.toggleMaximize();
+  }
+
+  function summonAssistant() {
+    tw()?.assistant?.summon();
+  }
+
+  /**
+   * The "changes to review" pill: open the assistant AND its Review-changes
+   * panel directly (so the review is one click away, not two). Falls back to a
+   * plain summon if the bridge lacks it.
+   */
+  function openReview() {
+    const r = tw()?.review;
+    if (r?.open) void r.open();
+    else summonAssistant();
+  }
+
+  /**
+   * The trial pill: open the assistant AND its Settings > License section
+   * directly (so registering a serial is one click away, not two). Falls back
+   * to a plain summon if the bridge lacks it.
+   */
+  function openLicense() {
+    const a = tw()?.assistant;
+    if (a?.summonLicense) void a.summonLicense();
+    else summonAssistant();
+  }
+
+  function openSettings() {
+    // AppSettings.svelte listens for this app-internal event.
+    window.dispatchEvent(new CustomEvent('tweakable:open-settings'));
+  }
+</script>
+
+<!-- Full screen, a double-click on the bar (not on a control) leaves it, as
+     a double-click on a regular window's titlebar maximizes it (the keyboard
+     has F11 and the maximize button for it). -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header
+  class="tb"
+  class:is-mac={isMac}
+  class:is-overlay={viewerMode.fullScreen}
+  style="--tb-zoom: {zoom}"
+  ondblclick={onBarDoubleClick}
+>
+  <div class="tb-left">
+    {#if appGlyph}
+      <span class="tb-app-glyph" style:--tb-glyph={`url("${appGlyph}")`} aria-hidden="true"></span>
+    {:else if appIcon}
+      <img class="tb-app-icon" src={appIcon} alt="" />
+    {/if}
+    <span class="tb-name">{appName}</span>
+    {#if verStr}<span class="tb-ver">{verStr}</span>{/if}
+    <!-- Trial badge: shown only while this paid app is on trial (the core sends
+         the tag). Clicking it opens the assistant on its Settings > License
+         section, where a serial is entered. -->
+    {#if trialDays !== null}
+      <button
+        class="tb-trial"
+        type="button"
+        title={context.t(
+          'This is a paid app on trial. Click to open the assistant and enter your serial.',
+          "Ceci est une application payante en essai. Cliquez pour ouvrir l'assistant et saisir votre numéro de série.",
+        )}
+        onclick={openLicense}
+      >
+        {trialDays > 0
+          ? context.t(`Trial - ${trialDays}d`, `Essai - ${trialDays}j`)
+          : context.t('Trial ended', 'Essai terminé')}
+      </button>
+    {/if}
+    <TitlebarMenu label={context.t('File', 'Fichier')} items={fileMenu} />
+    <TitlebarMenu label={context.t('Convert', 'Convertir')} items={convertMenu} />
+    <TitlebarMenu label={context.t('Resize', 'Redimensionner')} items={resizeMenu} />
+    <TitlebarMenu label={context.t('Sort', 'Trier')} items={sortMenu} />
+    <!-- Annotate: on / off (the toolbar over the picture has the tools). -->
+    <button
+      class="tb-annotate"
+      class:is-on={picture.annotating}
+      type="button"
+      aria-pressed={picture.annotating}
+      disabled={!picture.path || !picture.width || (picture.busy && !picture.annotating)}
+      onclick={() => pictureActions.annotate()}
+      ><svg viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" /></svg
+      >{context.t('Annotate', 'Annoter')}</button
+    >
+  </div>
+  <div class="tb-actions">
+    <!-- Changes-to-review indicator: shown only when the agent has written
+         changes not yet applied (manual apply mode). Clicking it opens the
+         assistant, where the changes are reviewed + applied. The count comes
+         from the core (window.tweakable.review). -->
+    {#if pendingReview > 0}
+      <button
+        class="tb-pending"
+        class:is-busy={agentBusy}
+        type="button"
+        disabled={agentBusy}
+        aria-label={context.t('Review pending changes', 'Examiner les changements en attente')}
+        title={agentBusy
+          ? context.t(
+              'The assistant is still working - you can review the changes once it finishes.',
+              "L'assistant travaille encore - vous pourrez examiner les changements une fois terminé.",
+            )
+          : context.t(
+              'The app has changes that are not applied yet - click to review and approve them.',
+              "L'application a des changements non encore appliqués - cliquez pour les examiner et les approuver.",
+            )}
+        onclick={openReview}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+          <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z" />
+        </svg>
+        <span
+          >{context.t('Changes to review', 'Changements à examiner')}{pendingReview >= 1
+            ? ` (${pendingReview})`
+            : ''}</span
+        >
+      </button>
+    {/if}
+    <!-- The assistant: the heart of a Tweakable app. NEVER remove this button.
+         The glyph is the Tweakable assistant mark (headset person + gear,
+         AssistantMark.svelte). -->
+    <button
+      class="tb-icon tb-assistant"
+      type="button"
+      aria-label={context.t('Assistant', 'Assistant')}
+      title={context.t('Assistant', 'Assistant')}
+      onclick={summonAssistant}
+    >
+      <AssistantMark />
+    </button>
+    <button
+      class="tb-icon"
+      type="button"
+      aria-label={context.t('Settings', 'Paramètres')}
+      title={context.t('App Settings', "Paramètres de l'application")}
+      onclick={openSettings}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+        />
+      </svg>
+    </button>
+    <!-- Zoom control (- / % / +): the open picture's zoom (100% = its real
+         size; the % goes back to the size it opened at), else the whole
+         window's (the % resets to 100%). Hiding it (Settings > Appearance)
+         keeps Ctrl/Cmd+wheel zoom working. -->
+    {#if appearancePrefs.zoomControl}
+      <div class="tb-zoom">
+        <button
+          class="tb-zoom-btn"
+          type="button"
+          aria-label={context.t('Zoom out', 'Zoom arrière')}
+          title={context.t('Zoom out', 'Zoom arrière')}
+          disabled={!zoomsPicture && zoom <= ZOOM_MIN + 0.001}
+          onclick={zoomOut}>&minus;</button
+        >
+        <button
+          class="tb-zoom-pct"
+          type="button"
+          aria-label={context.t('Reset zoom', 'Réinitialiser le zoom')}
+          title={zoomsPicture
+            ? context.t(
+                'Back to the size the image opened at',
+                "Revenir à la taille d'ouverture de l'image",
+              )
+            : context.t('Reset zoom to 100%', 'Réinitialiser le zoom à 100%')}
+          onclick={zoomReset}>{Math.round((zoomsPicture ? picture.scale : zoom) * 100)}%</button
+        >
+        <button
+          class="tb-zoom-btn"
+          type="button"
+          aria-label={context.t('Zoom in', 'Zoom avant')}
+          title={context.t('Zoom in', 'Zoom avant')}
+          disabled={!zoomsPicture && zoom >= ZOOM_MAX - 0.001}
+          onclick={zoomIn}>+</button
+        >
+      </div>
+    {/if}
+    <!-- Window controls: hidden on macOS, where the native traffic-light
+         buttons (top-left) provide minimize/zoom/close instead. -->
+    {#if !isMac}
+      <div class="tb-winctrls">
+        <button
+          class="tb-win"
+          type="button"
+          aria-label={context.t('Minimize', 'Réduire')}
+          onclick={() => tw()?.win?.minimize()}
+        >
+          <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+        <button
+          class="tb-win"
+          type="button"
+          aria-label={viewerMode.fullScreen
+            ? context.t('Leave full screen', 'Quitter le plein écran')
+            : maximized
+              ? context.t('Restore', 'Restaurer')
+              : context.t('Maximize', 'Agrandir')}
+          onclick={toggleMaximize}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <rect x="5" y="5" width="14" height="14" rx="1.5" />
+          </svg>
+        </button>
+        <button
+          class="tb-win tb-win-close"
+          type="button"
+          aria-label={context.t('Close', 'Fermer')}
+          onclick={() => tw()?.win?.close()}
+        >
+          <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+      </div>
+    {/if}
+  </div>
+</header>
+
+<style>
+  .tb {
+    --tb-bg: #e8e8ea;
+    --tb-text: #1a1a1a;
+    --tb-muted: #6b6b70;
+    --tb-border: #d4d4d8;
+    --tb-border-strong: #c4c4cc;
+    --tb-hover: rgba(0, 0, 0, 0.06);
+    --tb-accent: #c2542c;
+
+    --tb-menu-rest: rgba(0, 0, 0, 0.05);
+    --tb-menu-hover: rgba(0, 0, 0, 0.1);
+
+    height: 32px;
+    flex: 0 0 auto;
+    /*
+     * Two columns: the app's side, which takes all the room the buttons leave
+     * (its name gives way first), and the buttons, which never give way.
+     */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 0 2px;
+    background: var(--tb-bg);
+    color: var(--tb-text);
+    border-bottom: 1px solid var(--tb-border);
+    font-family: system-ui, sans-serif;
+    -webkit-app-region: drag;
+    user-select: none;
+  }
+  /*
+   * macOS: leave room on the left for the native traffic-light buttons
+   * (overlaid by the OS at trafficLightPosition), so the app name never sits
+   * under them; and add right padding, since the custom window controls that
+   * sit flush to the edge elsewhere are hidden here. The buttons are a FIXED OS
+   * size (they don't scale with the app zoom), so dividing 88px by --tb-zoom
+   * holds a CONSTANT ~88 REAL-pixel clearance at every zoom: it clears the
+   * buttons below 100% and keeps the title close to them above 100% (a plain
+   * 88px would render at 88*zoom px and drift far away). The room is inside
+   * the app's side, so the bar's two sides stay even.
+   */
+  .tb.is-mac {
+    padding: 0 10px;
+  }
+  .tb.is-mac .tb-left {
+    padding-left: calc(88px / var(--tb-zoom, 1) - 10px);
+  }
+  @media (prefers-color-scheme: dark) {
+    .tb {
+      --tb-bg: #232327;
+      --tb-text: #f0f0f2;
+      --tb-muted: #a0a0a8;
+      --tb-border: #3a3a40;
+      --tb-border-strong: #45454d;
+      --tb-hover: rgba(255, 255, 255, 0.08);
+      --tb-menu-rest: rgba(255, 255, 255, 0.07);
+      --tb-menu-hover: rgba(255, 255, 255, 0.14);
+    }
+  }
+  /*
+   * Full screen: the bar lies over the picture (the root layout shows it near
+   * the top edge), dark and see-through in both themes. No drag region either:
+   * a full screen window is not moved, and a drag region takes the pointer's
+   * events away from the page.
+   */
+  .tb.is-overlay {
+    --tb-bg: rgba(22, 22, 24, 0.82);
+    --tb-menu-bg: #232327;
+    --tb-text: #f0f0f2;
+    --tb-muted: #b4b4bc;
+    --tb-border: transparent;
+    --tb-border-strong: #45454d;
+    --tb-hover: rgba(255, 255, 255, 0.12);
+    --tb-menu-rest: rgba(255, 255, 255, 0.1);
+    --tb-menu-hover: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(10px);
+    -webkit-app-region: no-drag;
+  }
+  /* Annotate: a button that reads like the menus beside it, held when on. */
+  .tb-annotate {
+    -webkit-app-region: no-drag;
+    align-self: center;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 10px;
+    padding: 3px 9px 3px 7px;
+    border: none;
+    border-radius: 6px;
+    background: var(--tb-menu-rest, rgba(0, 0, 0, 0.05));
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .tb-annotate:hover:not(:disabled) {
+    background: var(--tb-menu-hover, rgba(0, 0, 0, 0.1));
+  }
+  .tb-annotate.is-on {
+    background: var(--accent, #2f6feb);
+    color: var(--accent-text, #ffffff);
+  }
+  .tb-annotate:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .tb-annotate svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .tb button {
+    -webkit-app-region: no-drag;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 6px;
+  }
+  .tb button:hover:not(:disabled) {
+    background: var(--tb-hover);
+  }
+  .tb button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .tb-left {
+    grid-column: 1;
+    padding-left: 10px;
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+  }
+  /*
+   * The app icon before the name (the manifest icon, via the preload). Centered
+   * on the bar, not on the text baseline the rest of the row follows.
+   */
+  .tb-app-icon {
+    align-self: center;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin-right: 7px;
+  }
+  /*
+   * The icon's inner shape alone, in the titlebar's text color (currentColor
+   * through the glyph as a mask), so it matches the name in both themes. The
+   * glyph is drawn for an 18 px box: its transparent padding sets how big the
+   * shape looks (the assistant's titlebar draws it the same way).
+   */
+  .tb-app-glyph {
+    /*
+     * On the name's letters, not on the bar: its bottom on the text's baseline,
+     * then lowered so its middle meets the capitals' middle (centered on the
+     * bar, an 18px box would sit ~3px below the letters).
+     */
+    align-self: baseline;
+    position: relative;
+    top: 4px;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    background-color: currentColor;
+    -webkit-mask: var(--tb-glyph) center / contain no-repeat;
+    mask: var(--tb-glyph) center / contain no-repeat;
+  }
+  .tb-name {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /*
+   * Version(s) next to the name, muted, with a thin divider before them.
+   * flex: 0 0 auto so the name ellipsizes first when the titlebar is tight.
+   */
+  .tb-ver {
+    font-size: 12px;
+    color: var(--tb-muted);
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .tb-ver::before {
+    content: '';
+    display: inline-block;
+    width: 1px;
+    height: 12px;
+    margin: 0 8px;
+    background: var(--tb-border);
+    vertical-align: -1px;
+  }
+  /*
+   * Trial badge: a small amber pill next to the version. Clickable (no-drag) -
+   * it summons the assistant, whose License settings is where a serial is
+   * entered. Amber tint + adaptive text so it reads on both the light and dark
+   * titlebar. `button` scope beats the `.tb button` catch-all.
+   */
+  .tb button.tb-trial {
+    -webkit-app-region: no-drag;
+    height: 20px;
+    margin-left: 8px;
+    padding: 0 9px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--tb-text);
+    background: rgba(217, 119, 6, 0.16);
+    border: 1px solid rgba(217, 119, 6, 0.6);
+    border-radius: 999px;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+  .tb button.tb-trial:hover {
+    background: rgba(217, 119, 6, 0.28);
+  }
+  .tb-actions {
+    grid-column: 2;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 100%;
+  }
+  /*
+   * Changes-to-review pill: a filled brand-orange pill, white-on-orange so it
+   * reads on the titlebar in both themes. Only rendered when there are
+   * unapplied changes. Selectors are scoped with `button` so they beat the `.tb
+   * button` catch-all above (which would otherwise strip the
+   * background/color/radius).
+   */
+  .tb button.tb-pending {
+    height: 24px;
+    margin-right: 4px;
+    padding: 0 11px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #fff;
+    background: #c2542c;
+    border-radius: 999px;
+  }
+  .tb button.tb-pending:hover {
+    background: #a8461f;
+  }
+  /*
+   * Inert while the assistant is mid-turn: the pending set is still being
+   * written, so review has to wait (same as the assistant window's disabled
+   * Review button). Dimmed + no hover.
+   */
+  .tb button.tb-pending.is-busy,
+  .tb button.tb-pending.is-busy:hover {
+    opacity: 0.5;
+    background: #c2542c;
+    cursor: default;
+  }
+  .tb button.tb-pending svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+  }
+  /*
+   * Zoom control cluster: - / % / +. Sits with the other titlebar actions and
+   * scales with the window zoom (the whole webContents zooms), so it stays
+   * proportional.
+   */
+  .tb-zoom {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0 4px;
+  }
+  /*
+   * Each of the three parts gets its own border + radius, matching the bottom
+   * pane's zoom cluster and the assistant titlebar's zoom control. Scoped under
+   * .tb-zoom so these win over the generic ".tb button { border: none;
+   * border-radius: 6px }" rule.
+   */
+  .tb-zoom .tb-zoom-btn,
+  .tb-zoom .tb-zoom-pct {
+    box-sizing: border-box;
+    height: 24px;
+    background: transparent;
+    color: var(--tb-muted);
+    border: 1px solid var(--tb-border-strong);
+    border-radius: 4px;
+    line-height: 1;
+  }
+  .tb-zoom .tb-zoom-btn {
+    width: 24px;
+    font-size: 16px;
+  }
+  .tb-zoom .tb-zoom-pct {
+    min-width: 44px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .tb-zoom .tb-zoom-btn:hover:not(:disabled),
+  .tb-zoom .tb-zoom-pct:hover:not(:disabled) {
+    background: var(--tb-hover);
+    color: var(--tb-text);
+  }
+  .tb-zoom .tb-zoom-btn:disabled,
+  .tb-zoom .tb-zoom-pct:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .tb-icon {
+    width: 32px;
+    height: 26px;
+  }
+  .tb-icon :global(svg) {
+    width: 17px;
+    height: 17px;
+  }
+  /*
+   * The assistant mark turns brand orange on hover (its filled parts follow
+   * currentColor).
+   */
+  .tb button.tb-assistant:hover {
+    color: var(--tb-accent);
+  }
+  .tb-winctrls {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    margin-left: 6px;
+  }
+  .tb-win {
+    width: 40px;
+    height: 100%;
+    border-radius: 0;
+  }
+  .tb-win svg {
+    width: 15px;
+    height: 15px;
+  }
+  .tb-win-close:hover {
+    background: #d3352b;
+  }
+</style>
