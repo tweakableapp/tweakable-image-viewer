@@ -24,6 +24,8 @@ import {
   normalizeViewerBackground,
   panForZoom,
   pressOf,
+  SWIPE_MIN_PX,
+  swipeStep,
   viewerInk,
   wheelZoomFactor,
   ZOOM_MAX,
@@ -170,24 +172,18 @@ describe('viewerInk', () => {
 describe('escapeAction', () => {
   it('closes the window by default, even in full screen', () => {
     expect(DEFAULT_ESCAPE_MODE).toBe('close');
-    expect(escapeAction('close', true, true)).toBe('close');
-    expect(escapeAction('close', false, true)).toBe('close');
+    expect(escapeAction('close', true)).toBe('close');
+    expect(escapeAction('close', false)).toBe('close');
   });
 
   it('only leaves full screen, or does nothing in a window', () => {
-    expect(escapeAction('leave-full-screen', true, true)).toBe('leave-full-screen');
-    expect(escapeAction('leave-full-screen', false, true)).toBe('none');
+    expect(escapeAction('leave-full-screen', true)).toBe('leave-full-screen');
+    expect(escapeAction('leave-full-screen', false)).toBe('none');
   });
 
   it('leaves full screen, then closes the window', () => {
-    expect(escapeAction('leave-then-close', true, true)).toBe('leave-full-screen');
-    expect(escapeAction('leave-then-close', false, true)).toBe('close');
-  });
-
-  it('does nothing in a window with no picture', () => {
-    for (const mode of ['close', 'leave-full-screen', 'leave-then-close'] as const) {
-      expect(escapeAction(mode, false, false)).toBe('none');
-    }
+    expect(escapeAction('leave-then-close', true)).toBe('leave-full-screen');
+    expect(escapeAction('leave-then-close', false)).toBe('close');
   });
 
   it('keeps only a known mode', () => {
@@ -239,5 +235,24 @@ describe('a press followed across pointers', () => {
     expect(movesPress(middle, { pointerId: 2, buttons: 4 })).toBe(true);
     expect(movesPress(middle, { pointerId: 2, buttons: 1 })).toBe(false);
     expect(endsPress(middle, { pointerId: 2, buttons: 1 })).toBe(true);
+  });
+});
+
+describe('a swipe', () => {
+  it('dragged to the left = next, to the right = previous', () => {
+    expect(swipeStep(-SWIPE_MIN_PX, 0)).toBe(1);
+    expect(swipeStep(SWIPE_MIN_PX + 40, 10)).toBe(-1);
+  });
+
+  it('too short: nothing', () => {
+    expect(swipeStep(SWIPE_MIN_PX - 1, 0)).toBe(0);
+    expect(swipeStep(-(SWIPE_MIN_PX - 1), 0)).toBe(0);
+    expect(swipeStep(0, 0)).toBe(0);
+  });
+
+  it('not mostly horizontal: nothing', () => {
+    expect(swipeStep(-200, 101)).toBe(0);
+    expect(swipeStep(-200, 100)).toBe(1);
+    expect(swipeStep(200, -150)).toBe(0);
   });
 });

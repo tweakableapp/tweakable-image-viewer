@@ -583,23 +583,6 @@ function setTweakableVersionsShown(v) {
 }
 
 /**
- * Whether the app shows an icon in the system tray. Persisted in app-prefs.json
- * with the other main-owned prefs; default on. Toggling it creates/destroys the
- * Tray live (setupTray / destroyTray below) so there is no need to relaunch.
- */
-function trayIconVisible() {
-  return prefs.trayIcon !== false;
-}
-
-function setTrayIconVisible(v) {
-  prefs.trayIcon = !!v;
-  savePrefs();
-  if (trayIconVisible()) setupTray();
-  else destroyTray();
-  return trayIconVisible();
-}
-
-/**
  * The app's language (en | fr) for the native strings this process draws: the
  * tray menu, the application menu and the recovery dialog. The app saves its
  * language in its own database, which only the backend reads, so the page
@@ -629,7 +612,8 @@ function setLang(next) {
   // Redraw the native menus in the new language (the recovery dialog reads it
   // when it opens).
   Menu.setApplicationMenu(buildAppMenu());
-  if (tray) tray.setContextMenu(buildTrayMenu());
+  if (tray) tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
+  if (linuxTray) linuxTray.setMenu(trayMenuTemplate());
 }
 
 // --- backend spawn + supervision ---------------------------------------------
@@ -1441,7 +1425,7 @@ function hideViewer(why) {
   // Annotations not saved: the page asks first (Discard / Keep annotating),
   // then asks to close again once they are discarded.
   if (annotationsUnsaved) {
-    mainWindow.webContents.send('viewer:confirm-discard', false);
+    mainWindow.webContents.send('viewer:confirm-discard');
     return;
   }
   mainWindow.webContents.send('viewer:clear');
@@ -2867,17 +2851,15 @@ function createWindow() {
   mainWindow.on('move', scheduleSaveWindowState);
   mainWindow.on('close', persistWindowStateNow);
   // Closing the window (its close button, the window manager's) hides it: the
-  // app stays ready for the next image, the tray's Quit really quits. Without
-  // the tray icon there would be no way to quit, so closing quits then.
+  // app stays ready for the next image, the tray's Quit really quits.
   mainWindow.on('close', (e) => {
     if (appQuitting) return;
     // Annotations not saved: the page asks first, then closes again.
     if (annotationsUnsaved && mainWindow.isVisible()) {
       e.preventDefault();
-      mainWindow.webContents.send('viewer:confirm-discard', !trayIconVisible());
+      mainWindow.webContents.send('viewer:confirm-discard');
       return;
     }
-    if (!trayIconVisible()) return;
     e.preventDefault();
     hideViewer('the window was closed: its close button or the window manager');
   });
@@ -2902,8 +2884,24 @@ function createWindow() {
 // shortcut (Ctrl/Cmd+Shift+Alt+A by default, changeable in the assistant's
 // Settings > Assistant), backed by the titlebar assistant button and this
 // tray's "Assistant" item.
+//
+// The tray icon is always there (no setting: it is the way back to the app
+// kept running in the background, and to its Quit). Linux: the tray item is
+// the app's own StatusNotifierItem (electron/tray-linux.cjs) - Electron's Tray
+// can only register an always-visible ("Active") item, while this one waits
+// under the tray's chevron ("Passive"). When the desktop has no
+// StatusNotifier host, Electron's Tray takes over. Windows and macOS use
+// Electron's Tray (Windows files a new icon in its overflow area until the
+// user pins it; macOS shows it in the menu bar).
 
+/**
+ * Electron's Tray: Windows, macOS, and the Linux fallback
+ */
 let tray = null;
+/**
+ * the Linux StatusNotifierItem (tray-linux.cjs)
+ */
+let linuxTray = null;
 
 /**
  * The assistant summon marker the core reads (its app-process.ts). Append the
@@ -2971,18 +2969,21 @@ function showSettings() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app:show-settings');
 }
 
-function buildTrayMenu() {
-  return Menu.buildFromTemplate([
+/**
+ * The tray menu, in Electron's template shape (the Linux item serves the same
+ * entries).
+ */
+function trayMenuTemplate() {
+  return [
     { label: t(`Show ${APP_NAME}`, `Afficher ${APP_NAME}`), click: () => showWindow() },
     // Summon the Tweakable assistant (same stdout marker the titlebar button
     // uses).
     { label: t('Assistant', 'Assistant'), click: () => console.log(summonMarker()) },
-    // The app's own Settings (start at login, the tray icon, the theme...), in
-    // its window.
+    // The app's own Settings (start at login, the theme...), in its window.
     { label: t('Settings', 'Paramètres'), click: () => showSettings() },
     { type: 'separator' },
-    { role: 'quit', label: quitLabel() },
-  ]);
+    { label: quitLabel(), click: () => app.quit() },
+  ];
 }
 
 /**
@@ -3136,31 +3137,58 @@ function trayImage() {
   return nativeImage.createEmpty();
 }
 
-function setupTray() {
+function setupElectronTray(img) {
   if (tray) return;
   try {
-    tray = new Tray(trayImage());
+    tray = new Tray(img);
     tray.setToolTip(APP_NAME);
-    tray.setContextMenu(buildTrayMenu());
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
     // A left click raises the window (Windows/Linux convention).
     tray.on('click', () => showWindow());
   } catch (err) {
-    // Some Linux desktops need libappindicator for a tray; degrade gracefully
-    // if absent.
     console.warn('[app] system tray unavailable:', err && err.message);
     tray = null;
   }
 }
 
-function destroyTray() {
-  if (!tray) return;
-  try {
-    tray.destroy();
-  } catch {
-    // A tray mid-teardown can throw on destroy - ignore; we drop the reference
-    // either way.
+function setupTray() {
+  if (tray || linuxTray) return;
+  const img = trayImage();
+  if (process.platform !== 'linux') {
+    setupElectronTray(img);
+    return;
   }
-  tray = null;
+  let createLinuxTray;
+  try {
+    ({ createLinuxTray } = require('./tray-linux.cjs'));
+  } catch (err) {
+    console.warn(
+      `[app] tray: the Linux tray module failed to load (${err.message}) - using Electron's tray`,
+    );
+    setupElectronTray(img);
+    return;
+  }
+  createLinuxTray({
+    id: manifest.slug || 'tweakable-app',
+    title: APP_NAME,
+    image: img,
+    menu: trayMenuTemplate(),
+    onActivate: () => showWindow(),
+    status: 'Passive',
+  }).then(
+    (item) => {
+      if (appQuitting) {
+        item.destroy();
+        return;
+      }
+      linuxTray = item;
+      console.log('[app] tray: StatusNotifierItem registered (under the chevron)');
+    },
+    (err) => {
+      console.warn(`[app] tray: no StatusNotifier host (${err.message}) - using Electron's tray`);
+      setupElectronTray(img);
+    },
+  );
 }
 
 // --- IPC the preload bridges to the renderer ---------------------------------
@@ -3368,9 +3396,6 @@ function registerIpc() {
   ipcMain.handle('win:app-version-shown-set', (_e, v) => setAppVersionShown(v));
   ipcMain.handle('win:tweakable-versions-shown-get', () => tweakableVersionsShown());
   ipcMain.handle('win:tweakable-versions-shown-set', (_e, v) => setTweakableVersionsShown(v));
-  // Show/hide the app's system tray icon (a persisted app pref; applied live).
-  ipcMain.handle('tray:get', () => trayIconVisible());
-  ipcMain.handle('tray:set', (_e, v) => setTrayIconVisible(v));
   // Theme (the app's own nativeTheme-backed theme).
   ipcMain.handle('theme:get', () => currentTheme());
   ipcMain.handle('theme:set', (_e, next) => {
@@ -3513,7 +3538,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     Menu.setApplicationMenu(buildAppMenu());
     registerIpc();
-    if (trayIconVisible()) setupTray();
+    setupTray();
     listenForCoreCommands();
     try {
       await startBackend();

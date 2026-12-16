@@ -306,11 +306,11 @@ test('full screen: only the picture, ESC hides it, cleared first', async ({ page
   await expect.poll(() => viewerCount(page, 'cleared')).toBe(1);
   await expect(page.getByRole('button', { name: 'Open an image...' })).toHaveCount(0);
 
-  // A regular window with no picture: the hint, and ESC does nothing.
+  // A regular window with no picture: the hint, and ESC closes it too.
   await page.evaluate(() => (window as any).e2eViewer.setFullScreen(false));
   await expect(page.getByRole('button', { name: 'Open an image...' })).toBeVisible();
   await page.keyboard.press('Escape');
-  expect(await viewerCount(page, 'closed')).toBe(1);
+  await expect.poll(() => viewerCount(page, 'closed')).toBe(2);
 });
 
 test('full screen: the titlebar shows near the top edge, and leaves with the pointer', async ({
@@ -574,7 +574,13 @@ test("the tray's Settings item opens the app's Settings", async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Open an image...' })).toBeVisible();
   await page.evaluate(() => (window as any).e2eViewer.showSettings());
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  // The tray icon is always there: no setting hides it (closing the window
+  // never quits the app).
+  await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(dialog.getByText('Show zoom control')).toBeVisible();
+  await expect(dialog.getByText(/tray icon|menu bar icon/i)).toHaveCount(0);
 });
 
 test('Ctrl + click on the picture shows it at its real size, under the pointer', async ({
@@ -785,6 +791,54 @@ test('← / → show the previous / next image of the folder, and stop at its en
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('img', { name: 'a.svg' })).toBeVisible();
+});
+
+/**
+ * Press a mouse button at the middle of the viewer, move by (dx, dy), release.
+ */
+async function swipeBy(page: Page, button: 'left' | 'right', dx: number, dy = 0) {
+  const area = await page.locator('main.viewer').boundingBox();
+  if (!area) throw new Error('no layout');
+  const x = area.x + area.width / 2;
+  const y = area.y + area.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button });
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
+  await page.mouse.up({ button });
+}
+
+test('a swipe of the left or right button shows the previous / next image', async ({ page }) => {
+  await openFolderPicture(page);
+  // Dragged to the left = the next image, to the right = the previous one.
+  await swipeBy(page, 'left', -150);
+  await expect(page.getByRole('img', { name: 'c.svg' })).toBeVisible();
+  await swipeBy(page, 'right', 150);
+  await expect(page.getByRole('img', { name: 'b.svg' })).toBeVisible();
+  // Too short, or mostly vertical: nothing.
+  await swipeBy(page, 'left', -40);
+  await swipeBy(page, 'right', 150, 120);
+  await expect(page.locator('.zoom-note')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'b.svg' })).toBeVisible();
+  // At an end, it says so.
+  await swipeBy(page, 'right', 150);
+  await expect(page.getByRole('img', { name: 'a.svg' })).toBeVisible();
+  await swipeBy(page, 'left', 150);
+  await expect(page.locator('.zoom-note')).toHaveText('First image');
+  // Zoomed in, the left button moves the picture; the right one still swipes.
+  const viewer = page.locator('main.viewer');
+  const area = await viewer.boundingBox();
+  if (!area) throw new Error('no layout');
+  await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -100);
+  await expect(viewer).toHaveClass(/can-drag/);
+  const img = page.getByRole('img', { name: 'a.svg' });
+  const before = await img.boundingBox();
+  await swipeBy(page, 'left', -150);
+  const after = await img.boundingBox();
+  expect(after?.x).toBeCloseTo((before?.x ?? 0) - 150, 0);
+  await expect(img).toBeVisible();
+  await swipeBy(page, 'right', -150);
+  await expect(page.getByRole('img', { name: 'b.svg' })).toBeVisible();
 });
 
 test('arrows show near the side edges, inactive at an end of the folder', async ({ page }) => {
@@ -1470,6 +1524,27 @@ test('a slow image (a sleeping drive): the window shows with a loading note', as
   release();
   await expect(page.getByRole('img', { name: 'slow.svg' })).toBeVisible();
   await expect(note).toHaveCount(0);
+});
+
+test('with no picture, Esc and a click of the mouse wheel close the window too', async ({
+  page,
+}) => {
+  await installBridge(page, '');
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Open an image...' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => viewerCount(page, 'closed')).toBe(1);
+  await page.locator('main.viewer').click({ button: 'middle', position: { x: 20, y: 20 } });
+  await expect.poll(() => viewerCount(page, 'closed')).toBe(2);
+  // "Leaves full screen only": nothing in a window, as with a picture.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'General', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Leaves full screen only' }).check();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(await viewerCount(page, 'closed')).toBe(2);
 });
 
 test('a click of the mouse wheel does what Esc does', async ({ page }) => {

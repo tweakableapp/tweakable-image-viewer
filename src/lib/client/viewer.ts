@@ -105,6 +105,23 @@ export function endsPress(press: Press, e: { pointerId: number; buttons: number 
 }
 
 /**
+ * The least horizontal travel (CSS pixels) a swipe needs: a press of the left
+ * or right button dragged across the picture, then released.
+ */
+export const SWIPE_MIN_PX = 80;
+
+/**
+ * The step a swipe asks for, from the press to the release: dragged to the
+ * left = the next image (1), to the right = the previous one (-1), as on a
+ * touch screen; 0 when too short or not mostly horizontal (its horizontal
+ * travel at least twice its vertical one).
+ */
+export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
+  if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < 2 * Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
+/**
  * The most an image is zoomed in: 32 screen pixels per image pixel.
  */
 export const ZOOM_MAX = 32;
@@ -270,17 +287,16 @@ export function normalizeEscapeMode(value: unknown): EscapeMode {
 }
 
 /**
- * What Esc does now: close the window, leave full screen, or nothing. Nothing
- * in a window with no picture (there is nothing to close: the hint shows).
+ * What Esc (and a click of the mouse wheel) does now: close the window, leave
+ * full screen, or nothing - the same with a picture open or not (an empty
+ * window closes too).
  */
 export function escapeAction(
   mode: EscapeMode,
   fullScreen: boolean,
-  hasPicture: boolean,
 ): 'close' | 'leave-full-screen' | 'none' {
   if (fullScreen) return mode === 'close' ? 'close' : 'leave-full-screen';
-  if (!hasPicture || mode === 'leave-full-screen') return 'none';
-  return 'close';
+  return mode === 'leave-full-screen' ? 'none' : 'close';
 }
 
 /**

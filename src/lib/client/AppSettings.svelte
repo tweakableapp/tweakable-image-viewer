@@ -83,7 +83,6 @@
   let zoomControl = $state(true);
   let appVersionShown = $state(true);
   let tweakableVersionsShown = $state(false);
-  let trayIcon = $state(true);
   /**
    * Start at login, in the background: the core owns the login entry
    * (./startAtLogin.ts).
@@ -92,7 +91,7 @@
 
   /**
    * General > Esc key and wheel click: what Esc and a click of the mouse
-   * wheel do with a picture open (viewer.ts escapeAction), the first one the
+   * wheel do (viewer.ts escapeAction), the first one the
    * default.
    */
   const escapeChoices: { mode: EscapeMode; en: string; fr: string }[] = [
@@ -199,7 +198,6 @@
       zoomControl = (await t.win?.getZoomControl?.()) ?? true;
       appVersionShown = (await t.win?.getAppVersionShown?.()) ?? true;
       tweakableVersionsShown = (await t.win?.getTweakableVersionsShown?.()) ?? false;
-      trayIcon = (await t.tray?.get?.()) ?? true;
       startAtLogin = await askStartAtLogin('status');
     }
   }
@@ -240,12 +238,6 @@
 
   async function setStartAtLogin(next: boolean) {
     startAtLogin = await askStartAtLogin(next ? 'on' : 'off');
-  }
-
-  async function setTrayIcon(next: boolean) {
-    trayIcon = next;
-    // The app's own main process creates/destroys the system tray icon live.
-    await tw()?.tray?.set?.(next);
   }
 
   async function setLang(next: string) {
@@ -582,50 +574,6 @@
                       type="checkbox"
                       checked={zoomControl}
                       onchange={(e) => setZoomControl(e.currentTarget.checked)}
-                    />
-                    <span class="switch-track"></span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- macOS shows the tray icon in the menu bar: name it the way
-                   the user sees it. -->
-              <h2>
-                {isMac
-                  ? context.t('Menu bar', 'Barre des menus')
-                  : context.t('System tray', 'Zone de notification')}
-              </h2>
-              <div class="a-field">
-                <div class="a-toggle-row">
-                  <div class="a-toggle-text">
-                    <span class="a-toggle-label"
-                      >{isMac
-                        ? context.t(
-                            'Show menu bar icon',
-                            "Afficher l'icône dans la barre des menus",
-                          )
-                        : context.t(
-                            'Show tray icon',
-                            "Afficher l'icône dans la zone de notification",
-                          )}</span
-                    >
-                    <span class="a-help"
-                      >{isMac
-                        ? context.t(
-                            'Show the app icon in the menu bar, with a menu to show the app, open the assistant, or quit. Turn it off to hide the icon.',
-                            "Afficher l'icône de l'application dans la barre des menus, avec un menu pour afficher l'application, ouvrir l'assistant ou quitter. Désactivez pour masquer l'icône.",
-                          )
-                        : context.t(
-                            'Show the app icon in the system tray, with a menu to show the app, open the assistant, or quit. Turn it off to hide the icon.',
-                            "Afficher l'icône de l'application dans la zone de notification système, avec un menu pour afficher l'application, ouvrir l'assistant ou quitter. Désactivez pour masquer l'icône.",
-                          )}</span
-                    >
-                  </div>
-                  <label class="switch">
-                    <input
-                      type="checkbox"
-                      checked={trayIcon}
-                      onchange={(e) => setTrayIcon(e.currentTarget.checked)}
                     />
                     <span class="switch-track"></span>
                   </label>

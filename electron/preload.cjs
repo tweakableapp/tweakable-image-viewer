@@ -143,15 +143,13 @@ contextBridge.exposeInMainWorld('tweakable', {
     // Annotate: save over the picture's own file once the user confirmed
     // (saveOver({ sourcePath, extension, bytes }): the same answers as
     // saveConverted); tell the main process whether annotations wait to be
-    // saved; cb(quit) when closing the window waits for the user to discard
-    // them (then close() again - `quit`: the window closes for real, so the
-    // page closes it itself). onConfirmDiscard returns an unsubscribe
-    // function.
+    // saved; cb() when hiding the window waits for the user to discard them
+    // (then close() again). onConfirmDiscard returns an unsubscribe function.
     saveOver: (request) => ipcRenderer.invoke('viewer:save-over', request),
     setAnnotationsUnsaved: (unsaved) =>
       ipcRenderer.send('viewer:annotations-unsaved', unsaved === true),
     onConfirmDiscard: (cb) => {
-      const handler = (_e, quit) => cb(quit === true);
+      const handler = () => cb();
       ipcRenderer.on('viewer:confirm-discard', handler);
       return () => ipcRenderer.removeListener('viewer:confirm-discard', handler);
     },
@@ -264,12 +262,6 @@ contextBridge.exposeInMainWorld('tweakable', {
     setAppVersionShown: (v) => ipcRenderer.invoke('win:app-version-shown-set', v),
     getTweakableVersionsShown: () => ipcRenderer.invoke('win:tweakable-versions-shown-get'),
     setTweakableVersionsShown: (v) => ipcRenderer.invoke('win:tweakable-versions-shown-set', v),
-  },
-  // The app's system tray icon (a persisted app pref; the main process
-  // creates/destroys the Tray live when it changes).
-  tray: {
-    get: () => ipcRenderer.invoke('tray:get'),
-    set: (v) => ipcRenderer.invoke('tray:set', v),
   },
   // The app's own theme (system | light | dark), backed by nativeTheme in the
   // main process so the renderer's prefers-color-scheme follows it live.

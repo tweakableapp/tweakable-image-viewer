@@ -50,8 +50,9 @@ database (`data.db`, on `node:sqlite`) and its own Electron main process.
 
 - `tweakable.json` - the manifest (identity `tweakable-image-viewer`, target Kit, build / run
   contract, the declared image types, paid).
-- `electron/` - the main process (`main.cjs`: window, backend supervision, tray), and the viewer's
-  part (`viewer.cjs`: the `twk-image:` protocol that serves the opened images to the page).
+- `electron/` - the main process (`main.cjs`: window, backend supervision, tray; `tray-linux.cjs`: the
+  Linux tray icon, kept under the tray's chevron), and the viewer's part (`viewer.cjs`: the
+  `twk-image:` protocol that serves the opened images to the page).
 - `src/routes/` - the viewer page and the API (`api/settings/`).
 - `src/lib/` - `server/` (database, settings), `common/` (the language context), `client/` (UI
   components, the viewer's helpers).

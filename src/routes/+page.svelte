@@ -51,6 +51,7 @@
     panForZoom,
     type Press,
     pressOf,
+    swipeStep,
     viewerInk,
     wheelZoomFactor,
     zoomStep,
@@ -211,6 +212,14 @@
    */
   let drag = $state<{ press: Press; x: number; y: number; pan: Pan } | null>(null);
 
+  /**
+   * A swipe under way: a press of the left button (when the picture fits, so
+   * it cannot be dragged) or of the right button, followed until its release,
+   * which shows the previous / next image when it travelled far enough
+   * sideways (swipeStep). Where it started, and where the pointer is now.
+   */
+  let swipe: { press: Press; x: number; y: number; atX: number; atY: number } | null = null;
+
   function onPointerDown(e: PointerEvent) {
     // A button over the picture (the edge arrows) is just clicked.
     if (e.target instanceof Element && e.target.closest('button')) return;
@@ -241,7 +250,14 @@
       });
       return;
     }
-    if (e.button !== 0 || !canDrag || !viewerEl) return;
+    if (!viewerEl || !shown) return;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    if (plain && (e.button === 2 || (e.button === 0 && !canDrag))) {
+      viewerEl.setPointerCapture(e.pointerId);
+      swipe = { press: pressOf(e), x: e.clientX, y: e.clientY, atX: e.clientX, atY: e.clientY };
+      return;
+    }
+    if (e.button !== 0) return;
     viewerEl.setPointerCapture(e.pointerId);
     drag = { press: pressOf(e), x: e.clientX, y: e.clientY, pan: drawnPan };
   }
@@ -257,6 +273,10 @@
       edge = x < EDGE_PX ? 'left' : x > boxWidth - EDGE_PX ? 'right' : null;
     }
     overArrow = isOverArrowZone(e.clientX, e.clientY);
+    if (swipe && movesPress(swipe.press, e)) {
+      swipe.atX = e.clientX;
+      swipe.atY = e.clientY;
+    }
     if (!drag || !movesPress(drag.press, e) || !shown) return;
     pan = clampPan(
       { x: drag.pan.x + e.clientX - drag.x, y: drag.pan.y + e.clientY - drag.y },
@@ -286,7 +306,26 @@
 
   function onPointerUp(e: PointerEvent) {
     if (drag && endsPress(drag.press, e)) drag = null;
+    if (swipe && endsPress(swipe.press, e)) {
+      // The release's own place when it is the pointer that pressed (another
+      // one's may lag behind the moves).
+      if (e.pointerId === swipe.press.pointerId) {
+        swipe.atX = e.clientX;
+        swipe.atY = e.clientY;
+      }
+      const step = swipeStep(swipe.atX - swipe.x, swipe.atY - swipe.y);
+      swipe = null;
+      if (step) go(step);
+    }
     annotate.pointerUp(e);
+  }
+
+  /**
+   * A press taken away (the window lost the pointer): no swipe from it.
+   */
+  function onPointerCancel(e: PointerEvent) {
+    swipe = null;
+    onPointerUp(e);
   }
 
   // --- Annotate -------------------------------------------------------------
@@ -764,7 +803,7 @@
    * True when it did something.
    */
   function doEscapeAction(why: string): boolean {
-    const action = escapeAction(viewerKeys.escape, viewerMode.fullScreen, !!shown);
+    const action = escapeAction(viewerKeys.escape, viewerMode.fullScreen);
     if (action === 'none') return false;
     if (action === 'leave-full-screen') toggleFullScreen();
     else window.tweakable?.viewer?.close?.(why);
@@ -830,13 +869,10 @@
       if (!first) return;
       void openFromOutside(first);
     });
-    // Closing the window with annotations not saved: ask, then close.
-    // The window is closing (`quit`: it closes for real, no tray icon to keep
-    // the app) or hiding with annotations not saved: ask, then go on.
-    const stopDiscard = window.tweakable?.viewer?.onConfirmDiscard?.(async (quit: boolean) => {
+    // Hiding the window with annotations not saved: ask, then go on.
+    const stopDiscard = window.tweakable?.viewer?.onConfirmDiscard?.(async () => {
       if (!(await annotate.stop())) return;
-      if (quit) window.close();
-      else window.tweakable?.viewer?.close?.('annotations discarded');
+      window.tweakable?.viewer?.close?.('annotations discarded');
     });
     const stopClear = window.tweakable?.viewer?.onClear?.(() => void clearForHide());
     pictureActions.zoomBy = (factor) => zoomAt(factor, { x: 0, y: 0 });
@@ -885,7 +921,7 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
-  onpointercancel={onPointerUp}
+  onpointercancel={onPointerCancel}
   ondblclick={onDoubleClick}
   onpointerleave={() => {
     edge = null;
