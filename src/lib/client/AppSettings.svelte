@@ -198,7 +198,7 @@
       zoomControl = (await t.win?.getZoomControl?.()) ?? true;
       appVersionShown = (await t.win?.getAppVersionShown?.()) ?? true;
       tweakableVersionsShown = (await t.win?.getTweakableVersionsShown?.()) ?? false;
-      startAtLogin = await askStartAtLogin('status');
+      startAtLogin = await askStartAtLogin('status', info?.coreVersion);
     }
   }
 
@@ -237,7 +237,7 @@
   }
 
   async function setStartAtLogin(next: boolean) {
-    startAtLogin = await askStartAtLogin(next ? 'on' : 'off');
+    startAtLogin = await askStartAtLogin(next ? 'on' : 'off', info?.coreVersion);
   }
 
   async function setLang(next: string) {

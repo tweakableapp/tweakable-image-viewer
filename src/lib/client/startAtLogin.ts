@@ -21,7 +21,8 @@ export interface StartAtLoginState {
   /**
    * Why it is unavailable: 'not-installed' (a test copy, not the installed
    * app), 'not-declared' (tweakable.json lost its "startAtLogin": true),
-   * 'unsupported' (this system, or a core too old), 'failed'.
+   * 'unsupported' (this system), 'core-too-old' (a Tweakable Desktop older than
+   * CORE_FOR_START_AT_LOGIN, which would never answer), 'failed'.
    */
   reason?: string;
   /**
@@ -37,9 +38,37 @@ export interface StartAtLoginState {
 export const START_AT_LOGIN_UNKNOWN: StartAtLoginState = { state: 'unavailable' };
 
 /**
+ * The first Tweakable Desktop core that owns the login entry. tweakable.json's
+ * `targetKit.minVersion` keeps the viewer off an older Kit, but only a core
+ * 1.6.0 or newer reads it: on an older one the viewer still installs, so it
+ * says what to update instead of waiting for an answer that never comes.
+ */
+export const CORE_FOR_START_AT_LOGIN = [1, 5, 1];
+
+/**
+ * Whether the running core (its "MAJOR.MINOR.PATCH", from
+ * window.tweakable.info) is older than CORE_FOR_START_AT_LOGIN. Unknown (a
+ * standalone run) = no.
+ */
+export function coreTooOldForStartAtLogin(coreVersion: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(coreVersion ?? '');
+  if (!m) return false;
+  const have = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== CORE_FOR_START_AT_LOGIN[i]) return have[i] < CORE_FOR_START_AT_LOGIN[i];
+  }
+  return false;
+}
+
+/**
  * Ask the core (no answer = unavailable).
  */
-export async function askStartAtLogin(action: 'status' | 'on' | 'off'): Promise<StartAtLoginState> {
+export async function askStartAtLogin(
+  action: 'status' | 'on' | 'off',
+  coreVersion?: string | null,
+): Promise<StartAtLoginState> {
+  if (coreTooOldForStartAtLogin(coreVersion))
+    return { state: 'unavailable', reason: 'core-too-old' };
   try {
     const r = await window.tweakable?.startAtLogin?.(action);
     if (r && (r.state === 'on' || r.state === 'off' || r.state === 'unavailable')) return r;
@@ -57,6 +86,12 @@ export function startAtLoginHelp(s: StartAtLoginState): Text {
     return {
       en: 'The viewer starts hidden when you log in and stays ready in the background, so an image opens at once. It uses some memory while it waits.',
       fr: "La visionneuse démarre masquée à l'ouverture de session et reste prête en arrière-plan : une image s'ouvre aussitôt. Elle utilise un peu de mémoire en attendant.",
+    };
+  }
+  if (s.reason === 'core-too-old') {
+    return {
+      en: 'Needs Tweakable Desktop 1.5 or newer: download it again from tweakable.app and install it over this one - your apps and their data are kept.',
+      fr: 'Nécessite Tweakable Desktop 1.5 ou plus récent : téléchargez-le de nouveau sur tweakable.app et installez-le par-dessus celui-ci - vos applications et leurs données sont conservées.',
     };
   }
   if (s.reason === 'not-installed') {

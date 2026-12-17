@@ -1,6 +1,6 @@
 {
   "name": "tweakable-image-viewer",
-  "version": "1.2.2",
+  "version": "1.2.4",
   "private": true,
   "type": "module",
   "description": "Tweakable Image Viewer: a fast image viewer that stays ready in the background and opens a picture full screen. Reshaped from the inside by the Tweakable Assistant.",

@@ -7,7 +7,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { startAtLoginHelp, startAtLoginSteps } from './startAtLogin';
+import {
+  askStartAtLogin,
+  coreTooOldForStartAtLogin,
+  startAtLoginHelp,
+  startAtLoginSteps,
+} from './startAtLogin';
 
 describe('startAtLoginHelp', () => {
   it('says what it does when the core can switch it', () => {
@@ -22,6 +27,33 @@ describe('startAtLoginHelp', () => {
     expect(startAtLoginHelp({ state: 'unavailable', reason: 'unsupported' }).en).toBe(
       'Not available here.',
     );
+  });
+});
+
+describe('an older Tweakable Desktop core', () => {
+  it('is too old below 1.5.1 only', () => {
+    expect(coreTooOldForStartAtLogin('1.4.22')).toBe(true);
+    expect(coreTooOldForStartAtLogin('1.2.30')).toBe(true);
+    expect(coreTooOldForStartAtLogin('1.5.0')).toBe(true);
+    expect(coreTooOldForStartAtLogin('1.5.1')).toBe(false);
+    expect(coreTooOldForStartAtLogin('1.10.0')).toBe(false);
+    expect(coreTooOldForStartAtLogin('2.0.0')).toBe(false);
+  });
+
+  it('is not too old when unknown (a standalone run)', () => {
+    expect(coreTooOldForStartAtLogin('')).toBe(false);
+    expect(coreTooOldForStartAtLogin(null)).toBe(false);
+    expect(coreTooOldForStartAtLogin(undefined)).toBe(false);
+  });
+
+  it('answers at once, and says what to update', async () => {
+    expect(await askStartAtLogin('status', '1.4.22')).toEqual({
+      state: 'unavailable',
+      reason: 'core-too-old',
+    });
+    const help = startAtLoginHelp({ state: 'unavailable', reason: 'core-too-old' });
+    expect(help.en).toMatch(/^Needs Tweakable Desktop 1\.5 or newer/);
+    expect(help.fr).toMatch(/^Nécessite Tweakable Desktop 1\.5 ou plus récent/);
   });
 });
 

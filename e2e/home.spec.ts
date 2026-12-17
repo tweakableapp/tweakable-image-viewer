@@ -551,6 +551,26 @@ test('Settings > General switches start at login through the core', async ({ pag
   ]);
 });
 
+test('on a Tweakable Desktop older than 1.5.1, start at login says to update it', async ({
+  page,
+}) => {
+  await installBridge(page, '');
+  await page.addInitScript(() => {
+    (window as any).tweakable.info = async () => ({
+      name: 'Tweakable Image Viewer',
+      coreVersion: '1.4.22',
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const toggle = page.getByRole('checkbox', { name: /Start at login, in the background/ });
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await expect(page.getByText(/^Needs Tweakable Desktop 1\.5 or newer/)).toBeVisible();
+  // The old core never answers: it is not asked (no 20 s wait).
+  expect(await page.evaluate(() => (window as any).e2eViewer.startAtLoginAsked)).toEqual([]);
+});
+
 test('start at login is off and greyed out in a test copy', async ({ page }) => {
   await installBridge(page, '');
   await page.addInitScript(() => {
