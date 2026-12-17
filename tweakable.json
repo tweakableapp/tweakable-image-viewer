@@ -8,7 +8,7 @@
   "name": "Tweakable Image Viewer",
   "shortName": "Image Viewer",
   "description": "Image viewer",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "icon": "assets/taskbar-icon.png",
   "fileExtensions": ["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "ico", "svg"],
   "startAtLogin": true,
