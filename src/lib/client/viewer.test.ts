@@ -24,6 +24,7 @@ import {
   normalizeViewerBackground,
   panForZoom,
   pressOf,
+  printLandscape,
   SWIPE_MIN_PX,
   swipeStep,
   viewerInk,
@@ -50,6 +51,18 @@ describe('fitScale', () => {
   it('falls back to 1 when a size is unknown', () => {
     expect(fitScale(0, 0, 1920, 1080)).toBe(1);
     expect(fitScale(800, 600, 0, 0)).toBe(1);
+  });
+});
+
+describe('printLandscape', () => {
+  it('starts the paper in landscape for a wide image only', () => {
+    expect(printLandscape(4000, 3000)).toBe(true);
+    expect(printLandscape(3000, 4000)).toBe(false);
+    expect(printLandscape(1000, 1000)).toBe(false);
+  });
+
+  it('starts in portrait for an image with no size of its own', () => {
+    expect(printLandscape(0, 0)).toBe(false);
   });
 });
 

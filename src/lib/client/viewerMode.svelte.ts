@@ -10,11 +10,11 @@
 //   says when it changes (window.tweakable.viewer, electron/preload.cjs).
 // - picture: the image on screen, as the titlebar shows it (its name, the
 //   scale it is shown at). The viewer page keeps it up to date.
-// - pictureActions: the titlebar's zoom control, its File > Save as..., its
-//   Convert and Resize menus and its Annotate button act on the picture
-//   through these; the viewer page puts its own functions in.
-// - canSaveAs / closeViewerWindow: File > Save as... allowed now? and File >
-//   Close.
+// - pictureActions: the titlebar's zoom control, its File > Save as... and
+//   Print..., its Convert and Resize menus and its Annotate button act on the
+//   picture through these; the viewer page puts its own functions in.
+// - canSaveAs / canPrint / closeViewerWindow: File > Save as... and File >
+//   Print... allowed now? and File > Close.
 // - viewerLook: the background color around the picture (Settings >
 //   Appearance), kept by the main process.
 // - viewerKeys: what the Esc key (and the wheel click) does (Settings >
@@ -170,14 +170,16 @@ export const picture = $state({
 /**
  * What the titlebar asks of the picture: zoom by a factor (around the middle
  * of the window), go back to the scale it opened at, save it as another file
- * (File > Save as...), convert it to another format (Convert > To ...),
- * resize it (Resize > a percent) or start / stop annotating it (Annotate).
+ * (File > Save as...), print it (File > Print...), convert it to another
+ * format (Convert > To ...), resize it (Resize > a percent) or start / stop
+ * annotating it (Annotate).
  * The viewer page sets them; until then they do nothing.
  */
 export const pictureActions: {
   zoomBy: (factor: number) => void;
   resetZoom: () => void;
   saveAs: () => void;
+  print: () => void;
   convert: (format: ConvertFormat) => void;
   resize: (percent: number) => void;
   annotate: () => void;
@@ -185,6 +187,7 @@ export const pictureActions: {
   zoomBy: () => {},
   resetZoom: () => {},
   saveAs: () => {},
+  print: () => {},
   convert: () => {},
   resize: () => {},
   annotate: () => {},
@@ -197,6 +200,15 @@ export const pictureActions: {
  */
 export function canSaveAs(): boolean {
   return !!picture.path && !picture.busy && (!picture.annotating || picture.annotationsUnsaved);
+}
+
+/**
+ * May File > Print... (Ctrl / Cmd + P) print now? With a picture, none being
+ * made or printed, and not while annotating (the picture's file is printed,
+ * not the shapes over it).
+ */
+export function canPrint(): boolean {
+  return !!picture.path && !picture.busy && !picture.annotating;
 }
 
 /**

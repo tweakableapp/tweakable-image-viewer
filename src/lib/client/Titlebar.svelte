@@ -35,6 +35,7 @@
   import { RESIZE_MAX_PIXELS, RESIZE_PERCENTS, resizedSize } from '$lib/client/resize';
   import { toVersions, versionLine } from '$lib/client/versionLine';
   import {
+    canPrint,
     canSaveAs,
     closeViewerWindow,
     openImagePicker,
@@ -62,9 +63,10 @@
   const isMac = tw()?.platform === 'darwin';
 
   /**
-   * The File menu's actions. The shortcuts shown: Open + Save as are wired in
-   * the root layout, Close by the app menu (electron/main.cjs buildAppMenu,
-   * whose close role closes the window as its close button does).
+   * The File menu's actions. The shortcuts shown: Open, Save as + Print are
+   * wired in the root layout, Close by the app menu (electron/main.cjs
+   * buildAppMenu, whose close role closes the window as its close button
+   * does).
    */
   const fileMenu: TitlebarMenuItem[] = $derived([
     {
@@ -77,6 +79,12 @@
       shortcut: isMac ? '⇧⌘S' : 'Ctrl+Shift+S',
       disabled: !canSaveAs(),
       onSelect: () => pictureActions.saveAs(),
+    },
+    {
+      label: context.t('Print...', 'Imprimer...'),
+      shortcut: isMac ? '⌘P' : 'Ctrl+P',
+      disabled: !canPrint(),
+      onSelect: () => pictureActions.print(),
     },
     {
       label: context.t('Close', 'Fermer'),

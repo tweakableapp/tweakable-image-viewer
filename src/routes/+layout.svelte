@@ -21,8 +21,9 @@
   //     already claim) zooms the whole window, through the app's own main
   //     process (persisted).
   // It also wires the viewer's window-wide keys: Ctrl/Cmd + O opens an image,
-  // Ctrl/Cmd + Shift + S saves it as another file (File > Save as...), F11
-  // switches between full screen and a regular window.
+  // Ctrl/Cmd + Shift + S saves it as another file (File > Save as...),
+  // Ctrl/Cmd + P prints it (File > Print...), F11 switches between full
+  // screen and a regular window.
   //============================================================================
 
   import { onMount } from 'svelte';
@@ -131,6 +132,9 @@
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       pictureActions.saveAs();
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      pictureActions.print();
     } else if (e.key === 'F11' && (picture.name || viewerMode.fullScreen)) {
       e.preventDefault();
       toggleFullScreen();

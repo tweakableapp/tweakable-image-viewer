@@ -32,6 +32,15 @@ export function fitScale(
 }
 
 /**
+ * File > Print...: does the paper start in landscape for an image of this
+ * size? For one wider than tall; portrait for a tall or square one, and for
+ * one with no size of its own. The user can still turn it in the dialog.
+ */
+export function printLandscape(imageWidth: number, imageHeight: number): boolean {
+  return imageWidth > 0 && imageHeight > 0 && imageWidth > imageHeight;
+}
+
+/**
  * The last part of a path (POSIX or Windows), for the messages.
  */
 export function fileName(filePath: string): string {

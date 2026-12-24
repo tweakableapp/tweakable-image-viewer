@@ -111,7 +111,16 @@ const { createGlobalShortcuts } = require('./global-shortcuts.cjs');
 const viewer = require('./viewer.cjs');
 const folder = require('./folder.cjs');
 const { createImageSaving } = require('./saveImage.cjs');
+/**
+ * File > Print...: the viewer window prints itself - see electron/print.cjs.
+ */
+const { createPrinting } = require('./print.cjs');
 const activeDisplay = require('./activeDisplay.cjs');
+/**
+ * Linux on X11: the fade of the viewer window as it closes - see
+ * electron/windowFade.cjs.
+ */
+const { createWindowFade, runsOnX11, windowIdOf } = require('./windowFade.cjs');
 
 // Before the app is ready: the image URLs' scheme.
 viewer.registerImageScheme();
@@ -1202,6 +1211,15 @@ const imageSaving = createImageSaving({
 });
 
 /**
+ * File > Print...: the print dialog of the viewer window, or with no printer
+ * installed the picture saved as a PDF (print.cjs).
+ */
+const printing = createPrinting({
+  savePdf: (request) => imageSaving.savePrintPdf(request),
+  country: () => app.getLocaleCountryCode(),
+});
+
+/**
  * The titlebar's maximize button while full screen, and F11: switch between
  * full screen and a regular window, the picture staying open.
  */
@@ -1275,6 +1293,26 @@ const FOCUS_WAIT_MS = 150;
  * How long the page has to clear the image before the window hides anyway.
  */
 const HIDE_WAIT_MS = 300;
+/**
+ * Linux: the window hides FIRST, the page clears the image after. Cleared
+ * first, the window showed one empty frame, and that frame is the one the
+ * window manager animates as the window closes (KWin's Scale / Fade): an
+ * empty window shrinking, a flash. Hidden first, it animates the picture, as
+ * for any other window. A window shown again there has no content of its own
+ * from before (an unmapped window keeps none), so no old frame can come back.
+ */
+const HIDE_BEFORE_CLEAR = process.platform === 'linux';
+/**
+ * Linux on X11: how long the window takes to fade out before it hides
+ * (fadeThenHide). Short: closing must still feel immediate.
+ */
+const FADE_OUT_MS = 120;
+/**
+ * How long after a hide the faded window is made opaque again (makeOpaque):
+ * past the window manager's own closing animation. A show before that makes
+ * it opaque at once.
+ */
+const OPAQUE_AFTER_HIDE_MS = 500;
 /**
  * How long after showing an image the window's full screen state is checked.
  */
@@ -1406,6 +1444,7 @@ function viewerShown(keep) {
  */
 function showViewerNow(keep) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  makeOpaque();
   // A window already open (even minimized) on a picture stays as it is: on
   // its display, full screen or not - only brought to the front. A hidden one,
   // or one open with no picture (a launch from the app menu), goes full
@@ -1453,7 +1492,9 @@ function showViewerNow(keep) {
 /**
  * ESC or closing the window: the page clears the image first, so the next
  * show never starts with a frame of this one, then the window hides
- * (finishHide). The app keeps running, ready for the next image.
+ * (finishHide) - on Linux the other way round, the window fades out (X11),
+ * hides, then the page clears the image (HIDE_BEFORE_CLEAR, fadeThenHide).
+ * The app keeps running, ready for the next image.
  */
 function hideViewer(why) {
   if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
@@ -1464,9 +1505,83 @@ function hideViewer(why) {
     mainWindow.webContents.send('viewer:confirm-discard');
     return;
   }
+  if (HIDE_BEFORE_CLEAR) {
+    void fadeThenHide();
+    return;
+  }
   mainWindow.webContents.send('viewer:clear');
   if (hideTimer) clearTimeout(hideTimer);
   hideTimer = setTimeout(finishHide, HIDE_WAIT_MS);
+}
+
+/**
+ * The fades of the viewer window (electron/windowFade.cjs), made at the first
+ * hide; null where a window cannot be faded (not Linux on X11).
+ */
+let windowFade;
+/**
+ * The fade running now (its number, counted by fadeCount); 0 = none. A show
+ * sets it back to 0 (makeOpaque), which stops that fade.
+ */
+let activeFade = 0;
+let fadeCount = 0;
+/**
+ * The X11 window whose opacity a fade changed and that is not opaque again
+ * yet; 0 = none.
+ */
+let fadedWindowId = 0;
+/**
+ * Makes the window opaque again a moment after its hide (makeOpaque).
+ */
+let opaqueTimer = null;
+
+/**
+ * Linux: the window fades out (X11 only, FADE_OUT_MS), hides, then the page
+ * clears the image. Faded first, the window is no longer visible when it
+ * hides, so neither is what the window manager animates then (KWin's Scale
+ * shrinking a full screen picture read as a flash). A show meanwhile (an
+ * image opened, the tray's Show) stops the fade and keeps the window.
+ */
+async function fadeThenHide() {
+  // Asked again (ESC twice) while it fades: the fade goes on.
+  if (activeFade) return;
+  if (windowFade === undefined) {
+    windowFade = runsOnX11({ ozone: app.commandLine.getSwitchValue('ozone-platform') })
+      ? createWindowFade({ log: (message) => console.warn(`[app] viewer: ${message}`) })
+      : null;
+  }
+  const windowId = windowFade ? windowIdOf(mainWindow.getNativeWindowHandle()) : 0;
+  if (windowId) {
+    const mine = ++fadeCount;
+    activeFade = mine;
+    if (opaqueTimer) clearTimeout(opaqueTimer);
+    opaqueTimer = null;
+    fadedWindowId = windowId;
+    await windowFade.fadeOut(windowId, FADE_OUT_MS, () => activeFade !== mine);
+    // Shown again meanwhile: makeOpaque has put the window back.
+    if (activeFade !== mine) return;
+    activeFade = 0;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+  }
+  finishHide();
+  // Its answer (viewer:cleared) finds no hide waiting: nothing more to do.
+  mainWindow.webContents.send('viewer:clear');
+  if (fadedWindowId) opaqueTimer = setTimeout(makeOpaque, OPAQUE_AFTER_HIDE_MS);
+}
+
+/**
+ * The window is opaque again: stops a fade that is running and removes what
+ * it did. Called a moment after each hide and on EVERY show - a window shown
+ * while still faded would be invisible.
+ */
+function makeOpaque() {
+  activeFade = 0;
+  if (opaqueTimer) clearTimeout(opaqueTimer);
+  opaqueTimer = null;
+  if (!fadedWindowId || !windowFade) return;
+  const windowId = fadedWindowId;
+  fadedWindowId = 0;
+  void windowFade.restore(windowId);
 }
 
 function finishHide() {
@@ -2189,13 +2304,15 @@ function installWatchdog(win) {
   // The page hung (its render process stopped pumping events). Many hangs are
   // transient (a long synchronous task), so wait a short beat; if it is STILL
   // not responding, offer recovery. 'responsive' cancels a pending offer when
-  // the page recovers on its own.
+  // the page recovers on its own. Not while the print dialog is open: the
+  // page waits on it, which reads as a hang as soon as the pointer moves over
+  // the window.
   let unresponsiveTimer = null;
   wc.on('unresponsive', () => {
-    if (unresponsiveTimer || watchdogSuspended()) return;
+    if (unresponsiveTimer || watchdogSuspended() || printing.isBusy()) return;
     unresponsiveTimer = setTimeout(() => {
       unresponsiveTimer = null;
-      if (watchdogSuspended()) return;
+      if (watchdogSuspended() || printing.isBusy()) return;
       if (!wc.isDestroyed() && wc.isCrashed()) return; // a real crash is render-process-gone's job
       console.error('[app] renderer unresponsive');
       void showWatchdogRecovery(
@@ -2699,6 +2816,7 @@ function showWindow() {
     createWindow();
     return;
   }
+  makeOpaque();
   startHiddenPending = false;
   if (!windowRevealed && firstReveal) {
     firstReveal();
@@ -2899,6 +3017,9 @@ function createWindow() {
     e.preventDefault();
     hideViewer('the window was closed: its close button or the window manager');
   });
+  // However the window comes back, it is opaque (a fade-out may have left it
+  // invisible: makeOpaque).
+  mainWindow.on('show', makeOpaque);
   // Full screen changed from outside the viewer (a window manager shortcut).
   mainWindow.on('enter-full-screen', sendFullScreen);
   mainWindow.on('leave-full-screen', sendFullScreen);
@@ -2907,6 +3028,11 @@ function createWindow() {
     // window alive and 'window-all-closed' never fires, so the app wouldn't
     // quit.
     if (devToolsWin && !devToolsWin.isDestroyed()) devToolsWin.close();
+    // Its X11 window is gone with it: nothing left to make opaque again.
+    activeFade = 0;
+    fadedWindowId = 0;
+    if (opaqueTimer) clearTimeout(opaqueTimer);
+    opaqueTimer = null;
     mainWindow = null;
   });
   // The initial page load happens above: dev via loadUntilStable
@@ -3318,6 +3444,11 @@ function registerIpc() {
   // File > Save as...: a copy of the picture on screen.
   ipcMain.handle('viewer:save-copy', (e, sourcePath) =>
     fromWindow(e) ? imageSaving.saveImageCopy(sourcePath) : { canceled: true },
+  );
+  // File > Print...: the page's print sheet is ready; the system's print
+  // dialog, over the viewer window (no printer installed: a PDF instead).
+  ipcMain.handle('viewer:print', (e, request) =>
+    fromWindow(e) ? printing.print(mainWindow.webContents, request) : { canceled: true },
   );
   // Annotate: Save over the picture's own file, and whether annotations wait
   // to be saved (closing the window asks first).

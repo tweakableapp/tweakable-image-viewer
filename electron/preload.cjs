@@ -108,8 +108,9 @@ contextBridge.exposeInMainWorld('tweakable', {
     // the log); the main process first asks
     // the page to clear the image (onClear).
     close: (why) => ipcRenderer.send('viewer:close', String(why ?? '')),
-    // cb() when the page must clear the image before the window hides; call
-    // cleared() once it is painted. Returns an unsubscribe function.
+    // cb() when the page must clear the image, before the window hides (on
+    // Linux: just after, see HIDE_BEFORE_CLEAR in main.cjs); call cleared()
+    // once it is painted. Returns an unsubscribe function.
     onClear: (cb) => {
       const handler = () => cb();
       ipcRenderer.on('viewer:clear', handler);
@@ -140,6 +141,17 @@ contextBridge.exposeInMainWorld('tweakable', {
     // File > Save as...: the save dialog for a copy of the picture on screen
     // (saveCopy(sourcePath): the same answers as saveConverted).
     saveCopy: (sourcePath) => ipcRenderer.invoke('viewer:save-copy', String(sourcePath ?? '')),
+    // File > Print...: once the page's print sheet shows the picture, the
+    // system's print dialog (print({ landscape, sourcePath }): the paper's
+    // starting orientation, and the picture's file - with no printer
+    // installed it names the PDF saved instead). Resolves to
+    // { printed: true }, { saved: <the PDF's name> }, { canceled: true } or
+    // { error }.
+    print: (request) =>
+      ipcRenderer.invoke('viewer:print', {
+        landscape: request?.landscape === true,
+        sourcePath: String(request?.sourcePath ?? ''),
+      }),
     // Annotate: save over the picture's own file once the user confirmed
     // (saveOver({ sourcePath, extension, bytes }): the same answers as
     // saveConverted); tell the main process whether annotations wait to be

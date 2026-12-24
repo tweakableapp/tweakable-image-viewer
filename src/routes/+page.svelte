@@ -35,7 +35,9 @@
   // (saveNewImage; the rules in lib/client/convert.ts and resize.ts).
   // Annotate draws rectangles, arrows and blurs over it, saved over its file
   // or as a new one (lib/client/annotateSession.svelte.ts). File > Save as...
-  // saves a copy of the picture (savePictureAs).
+  // saves a copy of the picture (savePictureAs), File > Print... prints it
+  // (printPicture: on paper the page shows only its print sheet, the picture
+  // fitted to the page).
   //============================================================================
 
   import { getAppContext } from '$lib/common/context.svelte';
@@ -51,6 +53,7 @@
     panForZoom,
     type Press,
     pressOf,
+    printLandscape,
     swipeStep,
     viewerInk,
     wheelZoomFactor,
@@ -58,6 +61,7 @@
   } from '$lib/client/viewer';
   import {
     PICTURE_OPENED_EVENT,
+    canPrint,
     canSaveAs,
     openImagePicker,
     painted,
@@ -702,6 +706,71 @@
   }
 
   /**
+   * File > Print...: the picture the print sheet shows while the print dialog
+   * is open (null = no sheet), and its <img>.
+   */
+  let printSheet = $state<{ url: string; name: string } | null>(null);
+  let printImg = $state<HTMLImageElement | undefined>();
+
+  /**
+   * File > Print... (Ctrl / Cmd + P): the picture's file as it is on screen
+   * (upright, the first frame of an animation), alone on the paper and fitted
+   * to it (the print sheet), the paper starting in the picture's orientation
+   * (printLandscape). The window prints itself (window.tweakable.viewer.print,
+   * electron/print.cjs): the system's print dialog, over the window - or,
+   * with no printer installed, the same sheet saved as a PDF.
+   */
+  async function printPicture() {
+    if (!canPrint() || !shown) return;
+    const current = shown;
+    const source = currentPath;
+    // An earlier failure's message is about another try.
+    errorMsg = '';
+    picture.busy = true;
+    printSheet = { url: current.url, name: current.name };
+    try {
+      await tick();
+      // Decoded before the dialog: what it prints is ready.
+      await printImg?.decode().catch(() => {});
+      const result = await window.tweakable?.viewer?.print?.({
+        landscape: printLandscape(current.width, current.height),
+        sourcePath: source,
+      });
+      if (result?.printed) {
+        showNote(
+          context.t(
+            `Sent to the printer: ${current.name}`,
+            `Envoyée à l'imprimante : ${current.name}`,
+          ),
+          2400,
+        );
+      } else if (result?.saved) {
+        showNote(
+          context.t(`Saved as a PDF: ${result.saved}`, `Enregistrée en PDF : ${result.saved}`),
+          2400,
+        );
+      } else if (result?.error) {
+        errorMsg = context.t(
+          'The image could not be printed.',
+          "L'image n'a pas pu être imprimée.",
+        );
+      }
+    } finally {
+      printSheet = null;
+      picture.busy = false;
+    }
+  }
+
+  /**
+   * Move `node` to the end of <body>: the print sheet, so that on paper it is
+   * the only thing shown (everything else in <body> is hidden there).
+   */
+  function toBody(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
+
+  /**
    * Convert > To ...: the picture encoded in `format`.
    */
   function convertPicture(format: ConvertFormat) {
@@ -746,8 +815,9 @@
   const EDGE_PX = 120;
 
   /**
-   * The window is about to hide: clear the picture and say when that is
-   * painted, so the next show never starts with a frame of this one.
+   * The window is about to hide (on Linux it just did): clear the picture and
+   * say when that is painted, so the next show never starts with a frame of
+   * this one.
    */
   async function clearForHide() {
     // The main process asks only when nothing waits to be saved.
@@ -878,6 +948,7 @@
     pictureActions.zoomBy = (factor) => zoomAt(factor, { x: 0, y: 0 });
     pictureActions.resetZoom = resetZoom;
     pictureActions.saveAs = () => void savePictureAs();
+    pictureActions.print = () => void printPicture();
     pictureActions.convert = (format) => void convertPicture(format);
     pictureActions.resize = (percent) => void resizePicture(percent);
     pictureActions.annotate = () => void (annotate.annot ? annotate.stop() : annotate.start());
@@ -893,6 +964,7 @@
       pictureActions.zoomBy = () => {};
       pictureActions.resetZoom = () => {};
       pictureActions.saveAs = () => {};
+      pictureActions.print = () => {};
       pictureActions.convert = () => {};
       pictureActions.resize = () => {};
       pictureActions.annotate = () => {};
@@ -1044,6 +1116,13 @@
     {/key}
   {/if}
 </main>
+
+{#if printSheet}
+  <!-- File > Print...: on paper, only this (moved to the end of <body>). -->
+  <div class="print-sheet" use:toBody>
+    <img bind:this={printImg} src={printSheet.url} alt={printSheet.name} />
+  </div>
+{/if}
 
 <style>
   /*
@@ -1208,5 +1287,33 @@
   .error-pill .ui-icon-btn {
     color: #fff;
     font-size: 1.25rem;
+  }
+
+  /*
+   * File > Print...: the print sheet is never on screen. On paper it is all
+   * there is: the rest of <body> is hidden (the window's ring too), and the
+   * picture fills the page's printable area, its shape kept, centered.
+   */
+  .print-sheet {
+    display: none;
+  }
+  @media print {
+    :global(body > :not(.print-sheet)) {
+      display: none !important;
+    }
+    :global(html::after) {
+      content: none !important;
+    }
+    .print-sheet {
+      display: block;
+      position: fixed;
+      inset: 0;
+    }
+    .print-sheet img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
   }
 </style>

@@ -73,6 +73,14 @@ async function installBridge(page: Page, filePath: string) {
       files: new Map<string, Uint8Array>(),
       // File > Save as...: the pictures a copy was asked of.
       copied: [] as string[],
+      // File > Print...: each print asked (the paper's orientation, the
+      // print sheet's picture once decoded - '' = none - and the picture's
+      // file), the main process's answer, and holding the dialog open until
+      // releasePrint().
+      printed: [] as { landscape: boolean; sheet: string; source: string }[],
+      printAnswer: { printed: true } as Record<string, unknown>,
+      holdPrint: false,
+      releasePrint: () => {},
       // Annotate: saved over the picture, whether annotations wait to be
       // saved (as the page told the main process), and the main process's
       // "closing: discard them first?".
@@ -167,6 +175,17 @@ async function installBridge(page: Page, filePath: string) {
           rec.saved.push(req);
           rec.files.set(`/pictures/${req.fileName}`, req.bytes);
           return { path: `/pictures/${req.fileName}` };
+        },
+        print: async (req: { landscape: boolean; sourcePath: string }) => {
+          const img = document.querySelector<HTMLImageElement>('.print-sheet img');
+          const ready = !!img && img.complete && img.naturalWidth > 0;
+          rec.printed.push({
+            landscape: req.landscape,
+            sheet: ready ? img.alt : '',
+            source: req.sourcePath,
+          });
+          if (rec.holdPrint) await new Promise<void>((r) => (rec.releasePrint = r));
+          return rec.printAnswer;
         },
         // The copy: "<name> copy.<ext>" beside it (served by the test's
         // route, as its other pictures).
@@ -406,6 +425,87 @@ test('File > Save as... saves a copy and opens it, File > Close closes the windo
   await expect(close).toContainText('Ctrl+W');
   await close.click();
   await expect.poll(() => viewerCount(page, 'closed')).toBe(1);
+});
+
+test('File > Print... prints the picture alone, fitted to the paper', async ({ page }) => {
+  const printed = () =>
+    page.evaluate(
+      () =>
+        (window as any).e2eViewer.printed as {
+          landscape: boolean;
+          sheet: string;
+          source: string;
+        }[],
+    );
+  // No picture: nothing to print.
+  await installBridge(page, '');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'File' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Print...' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+p');
+  expect(await printed()).toEqual([]);
+
+  // b.svg is 200 x 100: the paper starts in landscape, the sheet's picture
+  // is decoded before the dialog.
+  await openFolderPicture(page);
+  await page.getByRole('button', { name: 'File' }).click();
+  const print = page.getByRole('menuitem', { name: 'Print...' });
+  await expect(print).toContainText('Ctrl+P');
+  await print.click();
+  await expect
+    .poll(printed)
+    .toEqual([{ landscape: true, sheet: 'b.svg', source: '/pictures/b.svg' }]);
+  await expect(page.locator('.zoom-note')).toHaveText('Sent to the printer: b.svg');
+  // The sheet is gone once the dialog closed.
+  await expect(page.locator('.print-sheet')).toHaveCount(0);
+
+  // While the dialog is open: on paper, only the sheet's picture, filling the
+  // page; on screen the picture as it was. Not twice at once.
+  await page.evaluate(() => ((window as any).e2eViewer.holdPrint = true));
+  await page.keyboard.press('Control+p');
+  await expect.poll(async () => (await printed()).length).toBe(2);
+  await page.keyboard.press('Control+p');
+  await page.emulateMedia({ media: 'print' });
+  const sheet = page.locator('.print-sheet img');
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('main.viewer')).toBeHidden();
+  await expect(page.locator('header.tb')).toBeHidden();
+  const box = await sheet.boundingBox();
+  const size = page.viewportSize();
+  expect(box?.width).toBeCloseTo(size?.width ?? 0, 0);
+  expect(box?.height).toBeCloseTo(size?.height ?? 0, 0);
+  await page.emulateMedia({ media: 'screen' });
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('img', { name: 'b.svg' })).toBeVisible();
+  await page.evaluate(() => {
+    const rec = (window as any).e2eViewer;
+    rec.holdPrint = false;
+    rec.printAnswer = { canceled: true };
+    rec.releasePrint();
+  });
+  await expect(page.locator('.print-sheet')).toHaveCount(0);
+  expect(await printed()).toHaveLength(2);
+  // Canceled: nothing said.
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+
+  // A failed print says so.
+  await page.evaluate(() => ((window as any).e2eViewer.printAnswer = { error: 'failed' }));
+  await page.keyboard.press('Control+p');
+  await expect(page.getByRole('alert')).toContainText('The image could not be printed.');
+
+  // No printer installed: the main process saved a PDF instead, and says so.
+  // The failure's message is gone with the new try.
+  await page.evaluate(() => ((window as any).e2eViewer.printAnswer = { saved: 'b.pdf' }));
+  await page.keyboard.press('Control+p');
+  await expect(page.locator('.zoom-note')).toHaveText('Saved as a PDF: b.pdf');
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
+
+  // While annotating, Print waits.
+  await page.getByRole('button', { name: 'Annotate' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Annotate' })).toBeVisible();
+  await page.getByRole('button', { name: 'File' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Print...' })).toBeDisabled();
 });
 
 test('ESC closes an open menu, not the picture', async ({ page }) => {

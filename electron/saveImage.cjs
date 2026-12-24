@@ -129,20 +129,23 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
 
   /**
    * Show the save dialog (`title`, starting at `defaultPath`, filtered on
-   * `format`: { name, extensions }) and give the file the user picked, or
-   * null when canceled. A name typed without an extension gets `extension`
-   * (the Linux dialog adds none); that other name was not the one confirmed,
-   * so the user is asked before it is replaced.
+   * `format`: { name, extensions } - an image format, or with a `label` the
+   * filter's whole name) and give the file the user picked, or null when
+   * canceled. `message` = a line shown in the dialog itself (macOS shows no
+   * title). A name typed without an extension gets `extension` (the Linux
+   * dialog adds none); that other name was not the one confirmed, so the user
+   * is asked before it is replaced.
    */
-  async function askSaveTarget(win, { title, defaultPath, format, extension }) {
+  async function askSaveTarget(win, { title, message, defaultPath, format, extension }) {
     const result = await dialog.showSaveDialog(win, {
       title,
+      ...(message ? { message } : {}),
       defaultPath,
       ...(format.extensions.length
         ? {
             filters: [
               {
-                name: t(`${format.name} image`, `Image ${format.name}`),
+                name: format.label ?? t(`${format.name} image`, `Image ${format.name}`),
                 extensions: format.extensions,
               },
             ],
@@ -255,6 +258,46 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
   }
 
   /**
+   * File > Print... with no printer installed (print.cjs): the picture's
+   * print sheet saved as a PDF instead. The save dialog says why it opened and
+   * starts beside the picture, under its name; `makePdf()` then gives the
+   * PDF's bytes. Resolves to { saved: <the file's name> } once saved,
+   * { canceled: true } or { error }.
+   */
+  async function savePrintPdf({ sourcePath, makePdf }) {
+    const win = windowToSave();
+    if (!win || typeof makePdf !== 'function') return { canceled: true };
+    saving = true;
+    try {
+      const known = viewer.isAllowedImageFile(sourcePath);
+      const source = known ? path.resolve(sourcePath) : '';
+      const why = t(
+        'No printer is installed: save the image as a PDF',
+        "Aucune imprimante n'est installée : enregistrer l'image en PDF",
+      );
+      const target = await askSaveTarget(win, {
+        title: why,
+        message: why,
+        defaultPath: path.join(
+          known ? path.dirname(source) : await startDir(),
+          `${known ? path.basename(source, path.extname(source)) : 'image'}.pdf`,
+        ),
+        format: { name: 'PDF', extensions: ['pdf'], label: t('PDF document', 'Document PDF') },
+        extension: 'pdf',
+      });
+      if (!target) return { canceled: true };
+      await writeImageFile(target, await makePdf());
+      console.log('[app] viewer: no printer installed, the image saved as a PDF');
+      return { saved: path.basename(target) };
+    } catch (err) {
+      console.error('[app] viewer: the PDF could not be saved:', err && err.message);
+      return { error: String((err && err.message) || err) };
+    } finally {
+      saving = false;
+    }
+  }
+
+  /**
    * Annotate > Save: write the annotated picture over its own file (only a
    * file the page may show, in the format of its extension), once the user
    * confirmed. Resolves to { path } once saved, { canceled: true } or
@@ -300,7 +343,7 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
     }
   }
 
-  return { imageBytes, saveNewImage, saveImageCopy, saveOverImage };
+  return { imageBytes, saveNewImage, saveImageCopy, saveOverImage, savePrintPdf };
 }
 
 module.exports = { copyFormatOf, createImageSaving, writeImageFile };

@@ -25,9 +25,12 @@ reshapes it by asking the Tweakable Assistant.
   stays in the saved file). Every shape can be moved, reshaped, restyled or deleted until saved;
   Ctrl + Z / Ctrl + Y undo and redo. Save writes over the picture (after a question), Save as... a
   new file.
+- **Print** the picture (File > Print..., Ctrl + P): alone on the page, fitted to it, the paper
+  turned to the picture's shape, through your system's print dialog. With no printer installed, the
+  picture is saved as a PDF instead.
 - **Full screen or a window**: a double-click anywhere (or F11) switches between them.
 - **Bars at the top and bottom edges** in full screen, shown together when the pointer comes near
-  either edge: the File (Open..., Ctrl + O), Convert, Resize and Sort menus, Annotate, the
+  either edge: the File (Open..., Ctrl + O; Print..., Ctrl + P), Convert, Resize and Sort menus, Annotate, the
   Assistant, Settings, the zoom and the window buttons at the top (a double-click on it leaves full
   screen); the picture's name, its size in pixels and its file's size at the bottom (in a regular
   window, that small bar is always under the picture).
