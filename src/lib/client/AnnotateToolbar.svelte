@@ -74,19 +74,54 @@
     onStop: () => void;
   } = $props();
 
-  const mod = $derived(isMac ? '⌘' : 'Ctrl+');
+  /**
+   * The buttons' names: their aria-label, and their tooltip with the key.
+   */
+  const names = $derived({
+    undo: context.t('Undo', 'Annuler', 'Rückgängig machen', 'Deshacer', '元に戻す'),
+    redo: context.t('Redo', 'Rétablir', 'Wiederholen', 'Rehacer', 'やり直す'),
+    delete: context.t('Delete', 'Supprimer', 'Löschen', 'Eliminar', '削除'),
+    stop: context.t(
+      'Stop annotating',
+      "Quitter l'annotation",
+      'Beschriften beenden',
+      'Dejar de anotar',
+      '注釈を終了',
+    ),
+  });
+
+  /**
+   * A button's tooltip: its name, then its key in parentheses.
+   */
+  function withKey(name: string, key: string): string {
+    return context.t(
+      `${name} (${key})`,
+      `${name} (${key})`,
+      `${name} (${key})`,
+      `${name} (${key})`,
+      `${name}（${key}）`,
+    );
+  }
 
   const tools: { id: AnnotateTool; label: () => string; key: string }[] = [
-    { id: 'rect', label: () => context.t('Rectangle', 'Rectangle'), key: 'R' },
-    { id: 'blur', label: () => context.t('Blur', 'Flou'), key: 'B' },
-    { id: 'arrow', label: () => context.t('Arrow', 'Flèche'), key: 'A' },
+    {
+      id: 'rect',
+      label: () => context.t('Rectangle', 'Rectangle', 'Rechteck', 'Rectángulo', '四角形'),
+      key: 'R',
+    },
+    {
+      id: 'blur',
+      label: () => context.t('Blur', 'Flou', 'Weichzeichnen', 'Desenfoque', 'ぼかし'),
+      key: 'B',
+    },
+    { id: 'arrow', label: () => context.t('Arrow', 'Flèche', 'Pfeil', 'Flecha', '矢印'), key: 'A' },
   ];
 
   const thicknessNames = () => [
-    context.t('Thin', 'Fin'),
-    context.t('Medium', 'Moyen'),
-    context.t('Thick', 'Épais'),
-    context.t('Very thick', 'Très épais'),
+    context.t('Thin', 'Fin', 'Dünn', 'Fino', '細'),
+    context.t('Medium', 'Moyen', 'Mittel', 'Medio', '中'),
+    context.t('Thick', 'Épais', 'Dick', 'Grueso', '太'),
+    context.t('Very thick', 'Très épais', 'Sehr dick', 'Muy grueso', '極太'),
   ];
 
   /**
@@ -100,19 +135,20 @@
   class="annotate-bar"
   role="toolbar"
   tabindex="-1"
-  aria-label={context.t('Annotate', 'Annoter')}
+  aria-label={context.t('Annotate', 'Annoter', 'Beschriften', 'Anotar', '注釈')}
   onpointerdown={(e) => e.stopPropagation()}
   ondblclick={(e) => e.stopPropagation()}
 >
   <div class="group">
     {#each tools as t (t.id)}
+      {@const label = t.label()}
       <button
         class="bar-btn"
         class:is-on={tool === t.id}
         type="button"
         aria-pressed={tool === t.id}
-        aria-label={t.label()}
-        title="{t.label()} ({t.key})"
+        aria-label={label}
+        title={withKey(label, t.key)}
         onclick={() => onTool(t.id)}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -139,7 +175,7 @@
         type="button"
         style:--swatch={c}
         aria-pressed={color === c}
-        aria-label={context.t(`Color ${c}`, `Couleur ${c}`)}
+        aria-label={context.t(`Color ${c}`, `Couleur ${c}`, `Farbe ${c}`, `Color ${c}`, `色${c}`)}
         title={c}
         disabled={!styled}
         onclick={() => onColor(c)}
@@ -149,13 +185,19 @@
       class="swatch any"
       class:is-on={!isPreset}
       style:--swatch={isPreset ? 'transparent' : color}
-      title={context.t('Other color', 'Autre couleur')}
+      title={context.t('Other color', 'Autre couleur', 'Andere Farbe', 'Otro color', 'その他の色')}
     >
       <input
         type="color"
         value={color}
         disabled={!styled}
-        aria-label={context.t('Other color', 'Autre couleur')}
+        aria-label={context.t(
+          'Other color',
+          'Autre couleur',
+          'Andere Farbe',
+          'Otro color',
+          'その他の色',
+        )}
         oninput={(e) => onColor(e.currentTarget.value)}
       />
     </label>
@@ -186,8 +228,8 @@
     <button
       class="bar-btn"
       type="button"
-      aria-label={context.t('Undo', 'Annuler')}
-      title="{context.t('Undo', 'Annuler')} ({mod}Z)"
+      aria-label={names.undo}
+      title={withKey(names.undo, isMac ? '⌘Z' : 'Ctrl+Z')}
       disabled={!canUndo || busy}
       onclick={onUndo}
     >
@@ -198,8 +240,8 @@
     <button
       class="bar-btn"
       type="button"
-      aria-label={context.t('Redo', 'Rétablir')}
-      title="{context.t('Redo', 'Rétablir')} ({isMac ? '⇧⌘Z' : 'Ctrl+Y'})"
+      aria-label={names.redo}
+      title={withKey(names.redo, isMac ? '⇧⌘Z' : 'Ctrl+Y')}
       disabled={!canRedo || busy}
       onclick={onRedo}
     >
@@ -210,8 +252,8 @@
     <button
       class="bar-btn"
       type="button"
-      aria-label={context.t('Delete', 'Supprimer')}
-      title="{context.t('Delete', 'Supprimer')} ({context.t('Del', 'Suppr')})"
+      aria-label={names.delete}
+      title={withKey(names.delete, context.t('Del', 'Suppr', 'Entf', 'Supr', 'Del'))}
       disabled={!canDelete || busy}
       onclick={onDelete}
     >
@@ -229,10 +271,16 @@
       type="button"
       title={saveOverTitle}
       disabled={!canSave || !canSaveOver || busy}
-      onclick={onSave}>{context.t('Save', 'Enregistrer')}</button
+      onclick={onSave}>{context.t('Save', 'Enregistrer', 'Speichern', 'Guardar', '保存')}</button
     >
     <button class="text-btn" type="button" disabled={!canSave || busy} onclick={onSaveAs}
-      >{context.t('Save as...', 'Enregistrer sous...')}</button
+      >{context.t(
+        'Save as...',
+        'Enregistrer sous...',
+        'Speichern unter...',
+        'Guardar como...',
+        '名前を付けて保存...',
+      )}</button
     >
   </div>
 
@@ -242,8 +290,8 @@
   <button
     class="bar-btn"
     type="button"
-    aria-label={context.t('Stop annotating', "Quitter l'annotation")}
-    title="{context.t('Stop annotating', "Quitter l'annotation")} ({context.t('Esc', 'Échap')})"
+    aria-label={names.stop}
+    title={withKey(names.stop, context.t('Esc', 'Échap', 'Esc', 'Esc', 'Esc'))}
     disabled={busy}
     onclick={onStop}
   >

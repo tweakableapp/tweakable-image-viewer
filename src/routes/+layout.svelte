@@ -59,10 +59,12 @@
   const context = getAppContext(data?.lang);
 
   // Report the language to the main process at load and on every change
-  // (Settings > General).
+  // (Settings > General). The page's own lang too: it picks the right glyphs
+  // (Japanese, not Chinese, forms of the same characters) and line breaking.
   // Effects run in the browser only; standalone runs have no bridge.
   $effect(() => {
     const lang = context.getCurrentLang();
+    document.documentElement.lang = lang;
     window.tweakable?.setLang?.(lang);
   });
 
@@ -224,7 +226,13 @@
         class="app-loading-bar"
         role="status"
         aria-live="polite"
-        aria-label={context.t('Updating the app…', "Mise à jour de l'application…")}
+        aria-label={context.t(
+          'Updating the app…',
+          "Mise à jour de l'application…",
+          'App wird aktualisiert…',
+          'Actualizando la app…',
+          'アプリを更新しています…',
+        )}
       ></div>
     {/if}
   </div>
@@ -239,6 +247,14 @@
 <AppSettings />
 
 <style>
+  /*
+   * Japanese wraps between phrases, not between any two characters (Chromium
+   * reads the page's lang, set from the app's language above).
+   */
+  :global(html:lang(ja) body) {
+    word-break: auto-phrase;
+  }
+
   /* No window edge ring (ui.css html.window-edge) in full screen. */
   :global(html.viewer-full-screen)::after {
     display: none;

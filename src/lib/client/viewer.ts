@@ -16,6 +16,8 @@
 // stays centered.
 //==============================================================================
 
+import type { Label } from '$lib/common/i18n';
+
 /**
  * The scale an image of this size is shown at in a box of this size: 1 (its
  * real size) when it fits, else the largest scale that shows all of it. An
@@ -228,13 +230,34 @@ export const DEFAULT_VIEWER_BACKGROUND = '#141414';
  * The colors Settings > Appearance offers in one click (a custom one is
  * possible too).
  */
-export const VIEWER_BACKGROUND_PRESETS: { color: string; en: string; fr: string }[] = [
-  { color: '#000000', en: 'Black', fr: 'Noir' },
-  { color: DEFAULT_VIEWER_BACKGROUND, en: 'Charcoal (default)', fr: 'Anthracite (par défaut)' },
-  { color: '#2e2e2e', en: 'Dark gray', fr: 'Gris foncé' },
-  { color: '#7f7f7f', en: 'Gray', fr: 'Gris' },
-  { color: '#d6d6d6', en: 'Light gray', fr: 'Gris clair' },
-  { color: '#ffffff', en: 'White', fr: 'Blanc' },
+export const VIEWER_BACKGROUND_PRESETS: ({ color: string } & Label)[] = [
+  { color: '#000000', en: 'Black', fr: 'Noir', de: 'Schwarz', es: 'Negro', ja: '黒' },
+  {
+    color: DEFAULT_VIEWER_BACKGROUND,
+    en: 'Charcoal (default)',
+    fr: 'Anthracite (par défaut)',
+    de: 'Anthrazit (Standard)',
+    es: 'Antracita (predeterminado)',
+    ja: 'チャコール（既定）',
+  },
+  {
+    color: '#2e2e2e',
+    en: 'Dark gray',
+    fr: 'Gris foncé',
+    de: 'Dunkelgrau',
+    es: 'Gris oscuro',
+    ja: 'ダークグレー',
+  },
+  { color: '#7f7f7f', en: 'Gray', fr: 'Gris', de: 'Grau', es: 'Gris', ja: 'グレー' },
+  {
+    color: '#d6d6d6',
+    en: 'Light gray',
+    fr: 'Gris clair',
+    de: 'Hellgrau',
+    es: 'Gris claro',
+    ja: 'ライトグレー',
+  },
+  { color: '#ffffff', en: 'White', fr: 'Blanc', de: 'Weiß', es: 'Blanco', ja: '白' },
 ];
 
 /**
@@ -248,11 +271,12 @@ export function normalizeViewerBackground(value: unknown): string {
 }
 
 /**
- * A file's size for people, in English and French (1 KB = 1024 bytes, as
- * Windows and Dolphin count): "512 B", "84 KB", "2.4 MB" / "2,4 Mo".
+ * A file's size for people, in every language of the app (1 KB = 1024 bytes,
+ * as Windows and Dolphin count): "512 B", "84 KB", "2.4 MB" / "2,4 Mo" /
+ * "2,4 MB".
  */
-export function formatFileSize(bytes: number): { en: string; fr: string } {
-  if (!(bytes >= 0)) return { en: '', fr: '' };
+export function formatFileSize(bytes: number): Label {
+  if (!(bytes >= 0)) return { en: '', fr: '', de: '', es: '', ja: '' };
   const units = [
     ['B', 'o'],
     ['KB', 'Ko'],
@@ -268,7 +292,13 @@ export function formatFileSize(bytes: number): { en: string; fr: string } {
   // Whole bytes and kilobytes; one decimal from megabytes on, under 100.
   const digits = unit >= 2 && value < 100 ? 1 : 0;
   const n = value.toFixed(digits);
-  return { en: `${n} ${units[unit][0]}`, fr: `${n.replace('.', ',')} ${units[unit][1]}` };
+  return {
+    en: `${n} ${units[unit][0]}`,
+    fr: `${n.replace('.', ',')} ${units[unit][1]}`,
+    de: `${n.replace('.', ',')} ${units[unit][0]}`,
+    es: `${n.replace('.', ',')} ${units[unit][0]}`,
+    ja: `${n} ${units[unit][0]}`,
+  };
 }
 
 /**

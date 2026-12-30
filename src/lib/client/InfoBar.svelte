@@ -30,7 +30,9 @@
       <span class="info-detail">{picture.width} × {picture.height} px</span>
     {/if}
     {#if picture.bytes >= 0}
-      <span class="info-detail">{context.t(fileSize.en, fileSize.fr)}</span>
+      <span class="info-detail"
+        >{context.t(fileSize.en, fileSize.fr, fileSize.de, fileSize.es, fileSize.ja)}</span
+      >
     {/if}
   </span>
 </footer>

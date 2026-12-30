@@ -21,15 +21,27 @@
 <div class="discard-scrim" role="presentation" onpointerdown={(e) => e.stopPropagation()}>
   <div class="discard-box" role="alertdialog" aria-modal="true" aria-labelledby="discard-title">
     <p id="discard-title">
-      {context.t('Discard your annotations?', 'Abandonner vos annotations ?')}
+      {context.t(
+        'Discard your annotations?',
+        'Abandonner vos annotations ?',
+        'Deine Beschriftungen verwerfen?',
+        '¿Descartar tus anotaciones?',
+        '注釈を破棄しますか？',
+      )}
     </p>
     <div class="discard-actions">
       <button class="ui-btn" type="button" onclick={() => onanswer(false)}
-        >{context.t('Keep annotating', 'Continuer à annoter')}</button
+        >{context.t(
+          'Keep annotating',
+          'Continuer à annoter',
+          'Weiter beschriften',
+          'Seguir anotando',
+          '注釈を続ける',
+        )}</button
       >
       <!-- svelte-ignore a11y_autofocus -->
       <button class="ui-btn primary" type="button" autofocus onclick={() => onanswer(true)}
-        >{context.t('Discard', 'Abandonner')}</button
+        >{context.t('Discard', 'Abandonner', 'Verwerfen', 'Descartar', '破棄')}</button
       >
     </div>
   </div>

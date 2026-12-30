@@ -75,8 +75,8 @@ async function writeImageFile(target, bytes) {
 }
 
 /**
- * The saving side of the viewer window `getWindow()`. `t(en, fr)` = the app's
- * language; `viewer` = viewer.cjs (which files the page may show);
+ * The saving side of the viewer window `getWindow()`. `t(en, fr, de, es, ja)`
+ * = the app's language; `viewer` = viewer.cjs (which files the page may show);
  * `startDir()` = where the file picker starts (a new picture with no source
  * folder is saved there).
  */
@@ -95,7 +95,10 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
   async function confirmReplace(win, { message, detail, replaceFirst }) {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
-      buttons: [t('Replace', 'Remplacer'), t('Cancel', 'Annuler')],
+      buttons: [
+        t('Replace', 'Remplacer', 'Ersetzen', 'Reemplazar', '置き換え'),
+        t('Cancel', 'Annuler', 'Abbrechen', 'Cancelar', 'キャンセル'),
+      ],
       defaultId: replaceFirst ? 0 : 1,
       cancelId: 1,
       message,
@@ -145,7 +148,15 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
         ? {
             filters: [
               {
-                name: format.label ?? t(`${format.name} image`, `Image ${format.name}`),
+                name:
+                  format.label ??
+                  t(
+                    `${format.name} image`,
+                    `Image ${format.name}`,
+                    `${format.name}-Bild`,
+                    `Imagen ${format.name}`,
+                    `${format.name}画像`,
+                  ),
                 extensions: format.extensions,
               },
             ],
@@ -163,6 +174,9 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
           message: t(
             `${path.basename(target)} already exists. Replace it?`,
             `${path.basename(target)} existe déjà. Le remplacer ?`,
+            `${path.basename(target)} ist bereits vorhanden. Ersetzen?`,
+            `${path.basename(target)} ya existe. ¿Reemplazarlo?`,
+            `${path.basename(target)}はすでに存在します。置き換えますか？`,
           ),
         }))
       ) {
@@ -202,10 +216,28 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
       const target = await askSaveTarget(win, {
         title:
           purpose === 'resize'
-            ? t('Save the resized image', "Enregistrer l'image redimensionnée")
+            ? t(
+                'Save the resized image',
+                "Enregistrer l'image redimensionnée",
+                'Das Bild mit geänderter Größe speichern',
+                'Guardar la imagen redimensionada',
+                'サイズを変更した画像を保存',
+              )
             : purpose === 'annotate'
-              ? t('Save the annotated image', "Enregistrer l'image annotée")
-              : t('Save the converted image', "Enregistrer l'image convertie"),
+              ? t(
+                  'Save the annotated image',
+                  "Enregistrer l'image annotée",
+                  'Das beschriftete Bild speichern',
+                  'Guardar la imagen anotada',
+                  '注釈付きの画像を保存',
+                )
+              : t(
+                  'Save the converted image',
+                  "Enregistrer l'image convertie",
+                  'Das konvertierte Bild speichern',
+                  'Guardar la imagen convertida',
+                  '変換した画像を保存',
+                ),
         defaultPath: path.join(dir, path.basename(fileName)),
         format: SAVED_FORMATS[extension],
         extension,
@@ -238,7 +270,13 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
     try {
       const { format, extension } = copyFormatOf(source);
       const target = await askSaveTarget(win, {
-        title: t('Save a copy of the image', "Enregistrer une copie de l'image"),
+        title: t(
+          'Save a copy of the image',
+          "Enregistrer une copie de l'image",
+          'Eine Kopie des Bildes speichern',
+          'Guardar una copia de la imagen',
+          '画像のコピーを保存',
+        ),
         defaultPath: source,
         format,
         extension,
@@ -274,6 +312,9 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
       const why = t(
         'No printer is installed: save the image as a PDF',
         "Aucune imprimante n'est installée : enregistrer l'image en PDF",
+        'Kein Drucker installiert: Bild als PDF speichern',
+        'No hay ninguna impresora instalada: guarda la imagen como PDF',
+        'プリンターがインストールされていません：画像をPDFとして保存してください',
       );
       const target = await askSaveTarget(win, {
         title: why,
@@ -282,7 +323,17 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
           known ? path.dirname(source) : await startDir(),
           `${known ? path.basename(source, path.extname(source)) : 'image'}.pdf`,
         ),
-        format: { name: 'PDF', extensions: ['pdf'], label: t('PDF document', 'Document PDF') },
+        format: {
+          name: 'PDF',
+          extensions: ['pdf'],
+          label: t(
+            'PDF document',
+            'Document PDF',
+            'PDF-Dokument',
+            'Documento PDF',
+            'PDFドキュメント',
+          ),
+        },
         extension: 'pdf',
       });
       if (!target) return { canceled: true };
@@ -324,10 +375,16 @@ function createImageSaving({ getWindow, t, viewer, startDir }) {
         message: t(
           `Save the annotations into ${path.basename(target)}?`,
           `Enregistrer les annotations dans ${path.basename(target)} ?`,
+          `Die Beschriftungen in ${path.basename(target)} speichern?`,
+          `¿Guardar las anotaciones en ${path.basename(target)}?`,
+          `注釈を${path.basename(target)}に保存しますか？`,
         ),
         detail: t(
           'The picture as it is now will be replaced: it cannot be brought back.',
           "L'image telle qu'elle est maintenant sera remplacée : elle ne pourra pas être récupérée.",
+          'Das Bild in seinem jetzigen Zustand wird ersetzt: Es lässt sich nicht wiederherstellen.',
+          'La imagen tal como está ahora se reemplazará: no se podrá recuperar.',
+          '現在の画像は置き換えられます：元に戻すことはできません。',
         ),
         replaceFirst: true,
       });

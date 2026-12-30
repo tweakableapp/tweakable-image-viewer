@@ -64,7 +64,7 @@ export interface AnnotateHost {
    * Whether this key belongs to something else (a menu, Settings, a field).
    */
   takenElsewhere: (e: Event) => boolean;
-  t: (en: string, fr: string) => string;
+  t: (en: string, fr: string, de: string, es: string, ja: string) => string;
 }
 
 export class AnnotateSession {
@@ -155,7 +155,13 @@ export class AnnotateSession {
       this.sync();
     } catch {
       this.host.showError(
-        this.host.t('This image cannot be annotated.', 'Cette image ne peut pas être annotée.'),
+        this.host.t(
+          'This image cannot be annotated.',
+          'Cette image ne peut pas être annotée.',
+          'Dieses Bild kann nicht beschriftet werden.',
+          'Esta imagen no se puede anotar.',
+          'この画像には注釈を付けられません。',
+        ),
       );
     } finally {
       picture.busy = false;
@@ -397,7 +403,13 @@ export class AnnotateSession {
         bytes = await encodeCanvas(canvas, ctx, source, format);
       } catch {
         this.host.showError(
-          t('The annotated image could not be made.', "L'image annotée n'a pas pu être créée."),
+          t(
+            'The annotated image could not be made.',
+            "L'image annotée n'a pas pu être créée.",
+            'Das beschriftete Bild konnte nicht erstellt werden.',
+            'No se pudo crear la imagen anotada.',
+            '注釈付きの画像を作成できませんでした。',
+          ),
         );
         return;
       }
@@ -406,7 +418,11 @@ export class AnnotateSession {
         : await window.tweakable?.viewer?.saveConverted?.({
             purpose: 'annotate',
             sourcePath: source,
-            fileName: annotatedFileName(source, t('annotated', 'annotée'), extension),
+            fileName: annotatedFileName(
+              source,
+              t('annotated', 'annotée', 'beschriftet', 'anotada', '注釈付き'),
+              extension,
+            ),
             extension,
             bytes,
           });
@@ -417,6 +433,9 @@ export class AnnotateSession {
         t(
           'The annotated image could not be saved.',
           "L'image annotée n'a pas pu être enregistrée.",
+          'Das beschriftete Bild konnte nicht gespeichert werden.',
+          'No se pudo guardar la imagen anotada.',
+          '注釈付きの画像を保存できませんでした。',
         ),
       );
     } finally {

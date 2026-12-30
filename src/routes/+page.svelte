@@ -96,7 +96,7 @@
   import EdgeArrows from '$lib/client/EdgeArrows.svelte';
 
   /**
-   * The app's Context: the `context.t(en, fr)` i18n pattern.
+   * The app's Context: the `context.t(en, fr, de, es, ja)` i18n pattern.
    */
   const context = getAppContext();
 
@@ -347,7 +347,7 @@
     afterSaved,
     showError: (message) => (errorMsg = message),
     takenElsewhere,
-    t: (en, fr) => context.t(en, fr),
+    t: context.t.bind(context),
   });
 
   /**
@@ -387,7 +387,16 @@
       // A name chosen again (or Save over) replaced that file.
       fileChanged(saved);
       if (currentPath === source) await showImage(saved, { stay: true });
-      showNote(context.t(`Saved: ${fileName(saved)}`, `Enregistrée : ${fileName(saved)}`), 2500);
+      showNote(
+        context.t(
+          `Saved: ${fileName(saved)}`,
+          `Enregistrée : ${fileName(saved)}`,
+          `Gespeichert: ${fileName(saved)}`,
+          `Guardado: ${fileName(saved)}`,
+          `保存しました：${fileName(saved)}`,
+        ),
+        2500,
+      );
     } else if (result?.error) {
       errorMsg = failed;
     }
@@ -534,6 +543,9 @@
       errorMsg = context.t(
         `This file cannot be shown as an image: ${name}.`,
         `Ce fichier ne peut pas être affiché comme une image : ${name}.`,
+        `Diese Datei kann nicht als Bild angezeigt werden: ${name}.`,
+        `Este archivo no se puede mostrar como imagen: ${name}.`,
+        `このファイルは画像として表示できません：${name}。`,
       );
       shown = null;
       nav = { prev: null, next: null };
@@ -614,8 +626,20 @@
     if (!target) {
       showNote(
         step < 0
-          ? context.t('First image', 'Première image')
-          : context.t('Last image', 'Dernière image'),
+          ? context.t(
+              'First image',
+              'Première image',
+              'Erstes Bild',
+              'Primera imagen',
+              '最初の画像',
+            )
+          : context.t(
+              'Last image',
+              'Dernière image',
+              'Letztes Bild',
+              'Última imagen',
+              '最後の画像',
+            ),
       );
       return;
     }
@@ -670,6 +694,9 @@
         context.t(
           'The new image could not be saved.',
           "La nouvelle image n'a pas pu être enregistrée.",
+          'Das neue Bild konnte nicht gespeichert werden.',
+          'No se pudo guardar la nueva imagen.',
+          '新しい画像を保存できませんでした。',
         ),
       );
     } finally {
@@ -698,7 +725,13 @@
       await afterSaved(
         result,
         source,
-        context.t('The image could not be saved.', "L'image n'a pas pu être enregistrée."),
+        context.t(
+          'The image could not be saved.',
+          "L'image n'a pas pu être enregistrée.",
+          'Das Bild konnte nicht gespeichert werden.',
+          'No se pudo guardar la imagen.',
+          '画像を保存できませんでした。',
+        ),
       );
     } finally {
       picture.busy = false;
@@ -741,18 +774,30 @@
           context.t(
             `Sent to the printer: ${current.name}`,
             `Envoyée à l'imprimante : ${current.name}`,
+            `An den Drucker gesendet: ${current.name}`,
+            `Enviado a la impresora: ${current.name}`,
+            `プリンターに送信しました：${current.name}`,
           ),
           2400,
         );
       } else if (result?.saved) {
         showNote(
-          context.t(`Saved as a PDF: ${result.saved}`, `Enregistrée en PDF : ${result.saved}`),
+          context.t(
+            `Saved as a PDF: ${result.saved}`,
+            `Enregistrée en PDF : ${result.saved}`,
+            `Als PDF gespeichert: ${result.saved}`,
+            `Guardado como PDF: ${result.saved}`,
+            `PDFとして保存しました：${result.saved}`,
+          ),
           2400,
         );
       } else if (result?.error) {
         errorMsg = context.t(
           'The image could not be printed.',
           "L'image n'a pas pu être imprimée.",
+          'Das Bild konnte nicht gedruckt werden.',
+          'No se pudo imprimir la imagen.',
+          '画像を印刷できませんでした。',
         );
       }
     } finally {
@@ -777,10 +822,19 @@
     const { name } = formatInfo(format);
     return saveNewImage({
       purpose: 'convert',
-      busyNote: context.t('Converting...', 'Conversion...'),
+      busyNote: context.t(
+        'Converting...',
+        'Conversion...',
+        'Wird konvertiert...',
+        'Convirtiendo...',
+        '変換しています...',
+      ),
       failed: context.t(
         `This image could not be converted to ${name}.`,
         `Cette image n'a pas pu être convertie en ${name}.`,
+        `Dieses Bild konnte nicht in ${name} konvertiert werden.`,
+        `No se pudo convertir esta imagen a ${name}.`,
+        `この画像を${name}に変換できませんでした。`,
       ),
       make: async (bytes, source) => ({
         bytes: await convertImage(bytes, source, format, boxWidth, boxHeight),
@@ -797,10 +851,19 @@
   function resizePicture(percent: number) {
     return saveNewImage({
       purpose: 'resize',
-      busyNote: context.t('Resizing...', 'Redimensionnement...'),
+      busyNote: context.t(
+        'Resizing...',
+        'Redimensionnement...',
+        'Größe wird geändert...',
+        'Cambiando el tamaño...',
+        'サイズを変更しています...',
+      ),
       failed: context.t(
         `This image could not be resized to ${percent}%.`,
         `Cette image n'a pas pu être redimensionnée à ${percent} %.`,
+        `Die Größe dieses Bildes konnte nicht auf ${percent} % geändert werden.`,
+        `No se pudo cambiar el tamaño de esta imagen al ${percent}%.`,
+        `この画像を${percent}%にサイズ変更できませんでした。`,
       ),
       make: (bytes, source) => resizeImage(bytes, source, percent),
       fileName: (source, format) => resizedFileName(source, percent, formatInfo(format).extension),
@@ -1018,7 +1081,13 @@
     <!-- Full screen shows only a picture (none while the window hides). -->
     <div class="empty">
       <button class="ui-btn open-btn" type="button" onclick={openImagePicker}>
-        {context.t('Open an image...', 'Ouvrir une image...')}
+        {context.t(
+          'Open an image...',
+          'Ouvrir une image...',
+          'Ein Bild öffnen...',
+          'Abrir una imagen...',
+          '画像を開く...',
+        )}
       </button>
     </div>
   {/if}
@@ -1028,7 +1097,13 @@
     <div class="loading" role="status">
       <span class="spinner" aria-hidden="true"></span>
       <span class="loading-name">
-        {context.t(`Loading ${loadingName}...`, `Chargement de ${loadingName}...`)}
+        {context.t(
+          `Loading ${loadingName}...`,
+          `Chargement de ${loadingName}...`,
+          `${loadingName} wird geladen...`,
+          `Cargando ${loadingName}...`,
+          `${loadingName}を読み込んでいます...`,
+        )}
       </span>
     </div>
   {/if}
@@ -1059,10 +1134,16 @@
         ? context.t(
             `Save into ${shown.name} (it is replaced)`,
             `Enregistrer dans ${shown.name} (elle est remplacée)`,
+            `In ${shown.name} speichern (wird ersetzt)`,
+            `Guardar en ${shown.name} (se reemplaza)`,
+            `${shown.name}に保存（置き換えられます）`,
           )
         : context.t(
             'This type of image cannot be saved again: use Save as...',
             "Ce type d'image ne peut pas être réenregistré : utilisez Enregistrer sous...",
+            'Diese Bildart kann nicht erneut gespeichert werden: Nutze „Speichern unter...“',
+            'Este tipo de imagen no se puede volver a guardar: usa Guardar como...',
+            'この種類の画像は上書き保存できません：「名前を付けて保存...」を使ってください。',
           )}
       busy={annotate.saving}
       isMac={window.tweakable?.platform === 'darwin'}
@@ -1109,7 +1190,7 @@
         <button
           class="ui-icon-btn"
           type="button"
-          aria-label={context.t('Dismiss', 'Fermer')}
+          aria-label={context.t('Dismiss', 'Fermer', 'Schließen', 'Cerrar', '閉じる')}
           onclick={() => (errorMsg = '')}>&times;</button
         >
       </div>

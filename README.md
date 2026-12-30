@@ -38,7 +38,7 @@ reshapes it by asking the Tweakable Assistant.
   image of the day opens as fast as the next ones. Tweakable Desktop keeps the login entry
   (`"startAtLogin": true` in `tweakable.json`, core 1.5.1 or later).
 - **Your background color** around the picture (Settings > Appearance): six presets or any color.
-- **English + French**, light + dark theme.
+- **English, French, German, Spanish and Japanese**, light + dark theme.
 
 A paid app: a 14-day trial, then Tweakable Pro.
 

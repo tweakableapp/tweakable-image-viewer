@@ -39,6 +39,28 @@
   } = $props();
 
   const context = getAppContext();
+
+  /**
+   * Each arrow's name and tooltip, with its key.
+   */
+  const prevLabel = $derived(
+    context.t(
+      'Previous image (←)',
+      'Image précédente (←)',
+      'Vorheriges Bild (←)',
+      'Imagen anterior (←)',
+      '前の画像（←）',
+    ),
+  );
+  const nextLabel = $derived(
+    context.t(
+      'Next image (→)',
+      'Image suivante (→)',
+      'Nächstes Bild (→)',
+      'Imagen siguiente (→)',
+      '次の画像（→）',
+    ),
+  );
 </script>
 
 <button
@@ -48,10 +70,10 @@
   type="button"
   tabindex="-1"
   aria-disabled={!hasPrev}
-  aria-label={context.t('Previous image (←)', 'Image précédente (←)')}
+  aria-label={prevLabel}
   title={hasPrev
-    ? context.t('Previous image (←)', 'Image précédente (←)')
-    : context.t('First image', 'Première image')}
+    ? prevLabel
+    : context.t('First image', 'Première image', 'Erstes Bild', 'Primera imagen', '最初の画像')}
   style:width="{width}px"
   onclick={() => ongo(-1)}
   ><span class="edge-arrow-disc"
@@ -65,10 +87,10 @@
   type="button"
   tabindex="-1"
   aria-disabled={!hasNext}
-  aria-label={context.t('Next image (→)', 'Image suivante (→)')}
+  aria-label={nextLabel}
   title={hasNext
-    ? context.t('Next image (→)', 'Image suivante (→)')
-    : context.t('Last image', 'Dernière image')}
+    ? nextLabel
+    : context.t('Last image', 'Dernière image', 'Letztes Bild', 'Última imagen', '最後の画像')}
   style:width="{width}px"
   onclick={() => ongo(1)}
   ><span class="edge-arrow-disc"

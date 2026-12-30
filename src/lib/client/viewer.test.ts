@@ -207,16 +207,46 @@ describe('escapeAction', () => {
 });
 
 describe('formatFileSize', () => {
-  it('says a size in B, KB, MB or GB (1024 each), in English and French', () => {
-    expect(formatFileSize(512)).toEqual({ en: '512 B', fr: '512 o' });
-    expect(formatFileSize(86_016)).toEqual({ en: '84 KB', fr: '84 Ko' });
-    expect(formatFileSize(2_516_582)).toEqual({ en: '2.4 MB', fr: '2,4 Mo' });
-    expect(formatFileSize(157_286_400)).toEqual({ en: '150 MB', fr: '150 Mo' });
-    expect(formatFileSize(3 * 1024 ** 3)).toEqual({ en: '3.0 GB', fr: '3,0 Go' });
+  it('says a size in B, KB, MB or GB (1024 each), in every language', () => {
+    expect(formatFileSize(512)).toEqual({
+      en: '512 B',
+      fr: '512 o',
+      de: '512 B',
+      es: '512 B',
+      ja: '512 B',
+    });
+    expect(formatFileSize(86_016)).toEqual({
+      en: '84 KB',
+      fr: '84 Ko',
+      de: '84 KB',
+      es: '84 KB',
+      ja: '84 KB',
+    });
+    expect(formatFileSize(2_516_582)).toEqual({
+      en: '2.4 MB',
+      fr: '2,4 Mo',
+      de: '2,4 MB',
+      es: '2,4 MB',
+      ja: '2.4 MB',
+    });
+    expect(formatFileSize(157_286_400)).toEqual({
+      en: '150 MB',
+      fr: '150 Mo',
+      de: '150 MB',
+      es: '150 MB',
+      ja: '150 MB',
+    });
+    expect(formatFileSize(3 * 1024 ** 3)).toEqual({
+      en: '3.0 GB',
+      fr: '3,0 Go',
+      de: '3,0 GB',
+      es: '3,0 GB',
+      ja: '3.0 GB',
+    });
   });
 
   it('says nothing for an unknown size', () => {
-    expect(formatFileSize(-1)).toEqual({ en: '', fr: '' });
+    expect(formatFileSize(-1)).toEqual({ en: '', fr: '', de: '', es: '', ja: '' });
   });
 });
 
